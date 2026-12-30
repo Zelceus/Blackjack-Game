@@ -1,13 +1,15 @@
 # Builds the iPhone app on GitHub's own Macs, for anyone without one.
-# It runs when the iPhone project changes, or by hand from the Actions tab. Download the result there.
+# It runs when the iPhone project changes, or by hand from the Actions tab. The finished app is in the
+# run's downloads, and the newest one is always on the branch called iphone-build.
 # The .ipa is not signed: install it with a tool that signs it with your own Apple ID.
 name: Build the iPhone app
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths: ['ios/**', '.github/workflows/build-iphone.yml']
 permissions:
-  contents: read
+  contents: write # to put the finished app on its branch
 jobs:
   iphone:
     runs-on: macos-latest
@@ -30,6 +32,18 @@ jobs:
         with:
           name: BlazinBlackjack-iPhone
           path: BlazinBlackjack-unsigned.ipa
+      - name: Put the app on the iphone-build branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git worktree add --detach ../out
+          mv BlazinBlackjack-unsigned.ipa ../out/
+          cd ../out
+          git checkout --orphan iphone-build
+          git rm -rfq --cached .
+          git add -f BlazinBlackjack-unsigned.ipa
+          git commit -qm "iPhone app built from $GITHUB_SHA"
+          git push -f origin iphone-build
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
