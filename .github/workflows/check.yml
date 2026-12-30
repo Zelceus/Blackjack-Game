@@ -1,0 +1,22 @@
+name: Temporary check
+on: { push: { branches: [check] } }
+permissions: { contents: write }
+jobs:
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          brew install xcodegen > /dev/null
+          (cd check/ios && xcodegen generate)
+          xcrun simctl list devices available | grep iPhone | head -8
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9]|iPhone" | head -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot $DEV; xcrun simctl bootstatus $DEV; xcrun simctl addmedia $DEV check/photo.jpg; mkdir -p /tmp/taps
+          set -o pipefail
+          xcodebuild test -project check/ios/Check.xcodeproj -scheme Taps -destination "id=$DEV" -derivedDataPath build 2>&1 | grep -vE "^(    |CompileC|Ld|Copy|Process|Touch|Register|Validate|WriteAux|Mkdir|Scan|Emit|Swift)" | tail -150
+      - name: Keep the pictures
+        if: always()
+        run: |
+          mkdir -p shots; cp /tmp/taps/*.png shots/ || true; git config user.name x; git config user.email x@users.noreply.github.com
+          git worktree add --detach ../out && mv shots ../out/ && cd ../out && git checkout --orphan check-iphone && git rm -rfq --cached . && git add -Af shots && git commit --allow-empty -qm shots && git push -f origin check-iphone

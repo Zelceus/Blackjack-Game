@@ -1,0 +1,23 @@
+name: Check
+options: { bundleIdPrefix: app.blazinblackjack.check, deploymentTarget: { iOS: "15.0" }, createIntermediateGroups: false }
+settings: { CODE_SIGNING_ALLOWED: "NO", CLANG_ENABLE_MODULES: "YES", CLANG_ENABLE_OBJC_ARC: "YES" }
+targets:
+  BlazinBlackjack:
+    type: application
+    platform: iOS
+    sources:
+      - path: ../../ios/BlazinBlackjack
+        excludes: [Game, Info.plist]
+      - path: ../../ios/BlazinBlackjack/Game
+        type: folder
+    settings: { INFOPLIST_FILE: ../../ios/BlazinBlackjack/Info.plist, GENERATE_INFOPLIST_FILE: "NO", PRODUCT_BUNDLE_IDENTIFIER: app.blazinblackjack, ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon, MARKETING_VERSION: "1.5", CURRENT_PROJECT_VERSION: "7", TARGETED_DEVICE_FAMILY: "1,2" }
+  Taps:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Taps.swift]
+    dependencies: [{ target: BlazinBlackjack }]
+    settings: { GENERATE_INFOPLIST_FILE: "YES", TEST_TARGET_NAME: BlazinBlackjack }
+schemes:
+  Taps:
+    build: { targets: { BlazinBlackjack: all, Taps: [test] } }
+    test: { targets: [Taps] }
