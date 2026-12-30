@@ -31,6 +31,8 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -50,6 +52,7 @@ public final class MainActivity extends Activity implements BleRadio.Out {
     private static final String PAGE = "file:///android_asset/index.html";
     private static final int ASK_PERMISSION = 21;
     private static final int ASK_BLUETOOTH = 22;
+    private static final int ASK_PICTURE = 23;
     private static final int LEATHER = 0xFF2C1115;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -57,6 +60,7 @@ public final class MainActivity extends Activity implements BleRadio.Out {
     private WebView web;
     private BleRadio radio;
     private String preparing;
+    private ValueCallback<Uri[]> picking; // the page, waiting for a picture
     private int keyboard;
     private int[] edges = {0, 0, 0, 0};
 
@@ -113,10 +117,11 @@ public final class MainActivity extends Activity implements BleRadio.Out {
         s.setTextZoom(100); // the table is laid out to fit; the system font size would break it
         s.setSupportZoom(false);
         s.setAllowFileAccess(false); // the page in assets/ is still allowed
-        s.setAllowContentAccess(false);
+        s.setAllowContentAccess(true); // the picture someone picks for their icon arrives this way
         s.setMediaPlaybackRequiresUserGesture(false); // so sound can come back by itself after a look at another app
         w.addJavascriptInterface(new Bridge(), "BlackjackNative");
         w.setWebViewClient(new Client());
+        w.setWebChromeClient(new Picker());
         return w;
     }
 
@@ -139,6 +144,33 @@ public final class MainActivity extends Activity implements BleRadio.Out {
             });
             return true;
         }
+    }
+
+    /**
+     * The page wants a picture for the player's icon. Android shows its own picker, and hands over the
+     * one picture that was chosen, so the app needs no permission to look at any others.
+     */
+    private final class Picker extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> page, FileChooserParams params) {
+            gotPicture(null); // an earlier question that never got its answer
+            Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+            try {
+                startActivityForResult(pick, ASK_PICTURE);
+            } catch (ActivityNotFoundException e) {
+                Log.w(TAG, "nothing here to pick a picture with", e);
+                return false;
+            }
+            picking = page;
+            return true;
+        }
+    }
+
+    /** The page has to hear about every question it asked, or it can't ask again. */
+    private void gotPicture(Uri[] chosen) {
+        ValueCallback<Uri[]> page = picking;
+        picking = null;
+        if (page != null) page.onReceiveValue(chosen);
     }
 
     /** The only door between the page and the app. The page calls it on a background thread. */
@@ -252,6 +284,10 @@ public final class MainActivity extends Activity implements BleRadio.Out {
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == ASK_PICTURE) {
+            gotPicture(WebChromeClient.FileChooserParams.parseResult(result, data));
+            return;
+        }
         if (code != ASK_BLUETOOTH || preparing == null) return;
         String role = preparing;
         preparing = null;
@@ -374,6 +410,7 @@ public final class MainActivity extends Activity implements BleRadio.Out {
     protected void onDestroy() {
         if (web != null) {
             unregisterReceiver(bluetoothSwitch);
+            gotPicture(null);
             root.removeView(web);
             web.destroy();
             web = null;

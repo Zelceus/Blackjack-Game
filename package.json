@@ -1,11 +1,11 @@
 {
   "name": "blazin-blackjack",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "description": "Shared game code for the Blazin' Blackjack Android and iOS apps",
   "scripts": {
-    "test": "node --test test/layout.test.mjs test/rules.test.mjs test/table.test.mjs test/net-basics.test.mjs test/multiplayer.test.mjs test/online.test.mjs",
+    "test": "node --test test/layout.test.mjs test/rules.test.mjs test/strategy.test.mjs test/table.test.mjs test/net-basics.test.mjs test/multiplayer.test.mjs test/rejoin.test.mjs test/online.test.mjs",
     "build": "node build.mjs"
   },
   "devDependencies": {

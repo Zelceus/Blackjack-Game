@@ -130,6 +130,22 @@ svg { display: block; }
 .discard .card-back { opacity: 0; transition: opacity .3s ease .35s; top: calc(3 * var(--k)); left: calc(3 * var(--k)); right: calc(3 * var(--k)); bottom: calc(3 * var(--k)); }
 .discard.on .card-back { opacity: 1; }
 
+/* The mirror the house checks for a blackjack with. It is set in the felt under the face-up card. */
+.mirror { position: absolute; top: 0; left: 0; width: calc(42 * var(--k)); height: calc(54 * var(--k)); border-radius: calc(4 * var(--k)); background: linear-gradient(160deg, #30383b, #0c1011 70%); box-shadow: 0 calc(1 * var(--k)) calc(2.5 * var(--k)) rgba(0, 0, 0, .5), inset 0 0 0 calc(.8 * var(--k)) rgba(255, 255, 255, .2); }
+.mirror i { position: absolute; top: calc(4 * var(--k)); bottom: calc(4 * var(--k)); left: calc(4 * var(--k)); right: calc(4 * var(--k)); border-radius: calc(2 * var(--k)); overflow: hidden; }
+.mirror .glass { background: linear-gradient(160deg, #3d4c53, #2b373c); }
+/* Two streaks of light across the glass. Plain bars, because one gradient with all these steps in it stopped the graphics of an Android emulator. */
+.mirror .glass::before, .mirror .glass::after { content: ''; position: absolute; top: -20%; bottom: -20%; left: 38%; width: calc(4.2 * var(--k)); background: rgba(214, 232, 240, .34); transform: rotate(28deg); }
+.mirror .glass::after { left: 62%; width: calc(1.8 * var(--k)); background: rgba(214, 232, 240, .24); }
+.mirror .light { opacity: 0; background: radial-gradient(ellipse 120% 90% at 20% 50%, #fffdf2 0, #ffeeb4 38%, rgba(255, 205, 96, .55) 72%, rgba(255, 190, 70, .3)); box-shadow: 0 0 calc(9 * var(--k)) calc(4 * var(--k)) rgba(255, 224, 140, .8), 0 0 calc(26 * var(--k)) calc(12 * var(--k)) rgba(255, 210, 110, .42); overflow: visible; transition: opacity .2s ease; }
+/* What the mirror shows of the card: a slanted corner, too blurred to tell anyone anything. */
+.mirror .echo { left: calc(17 * var(--k)); right: auto; width: calc(11 * var(--k)); top: calc(13 * var(--k)); bottom: calc(12 * var(--k)); background: linear-gradient(90deg, #fff, #ded7c6); border-radius: calc(1.5 * var(--k)); transform: skewY(-14deg) scaleX(.2); transform-origin: 0 50%; opacity: 0; filter: blur(calc(.7 * var(--k))); transition: opacity .25s ease .08s, transform .45s cubic-bezier(.2, .7, .3, 1) .08s; }
+.mirror.lit .light { opacity: 1; }
+.mirror.lit .echo { opacity: .9; transform: skewY(-14deg) scaleX(1); }
+.mirror.caught .light { background: radial-gradient(ellipse 120% 90% at 40% 50%, #fff3df 0, #ff9a62 45%, rgba(212, 65, 44, .75)); box-shadow: 0 0 calc(10 * var(--k)) calc(5 * var(--k)) rgba(255, 120, 70, .8), 0 0 calc(28 * var(--k)) calc(14 * var(--k)) rgba(220, 70, 40, .45); }
+.mirror.caught .echo { opacity: 0; }
+.card.thrown { transition: transform .56s cubic-bezier(.16, .74, .3, 1) var(--late, 0ms); }
+
 .house-tag { font-size: calc(12.5 * var(--k)); font-weight: 600; color: var(--chalk); opacity: .85; }
 .total, .result, .amount, .pop { border-radius: 99px; font-weight: 700; line-height: 1; white-space: nowrap; }
 .total {
@@ -151,12 +167,29 @@ svg { display: block; }
 .flight { width: 0; height: 0; }
 .flight > * { position: absolute; }
 
-.plate {
-  --k: var(--pk);
-  width: calc(106 * var(--k)); height: calc(31 * var(--k)); padding: calc(3.4 * var(--k)) calc(8 * var(--k)) 0; border-radius: calc(6 * var(--k)); overflow: hidden;
-  background: #1b0b0e; box-shadow: 0 calc(1.5 * var(--k)) calc(5 * var(--k)) rgba(0, 0, 0, .45), inset 0 0 0 calc(1 * var(--k)) rgba(240, 207, 99, .3);
-  transition: opacity .2s, box-shadow .2s;
+.plate { --k: var(--pk); width: calc(106 * var(--k)); height: calc(31 * var(--k)); transition: opacity .2s; }
+.plate-in {
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0; padding: calc(3.4 * var(--k)) calc(8 * var(--k)) 0; border-radius: calc(6 * var(--k)); overflow: hidden;
+  background: #1b0b0e; box-shadow: 0 calc(1.5 * var(--k)) calc(5 * var(--k)) rgba(0, 0, 0, .45), inset 0 0 0 calc(1 * var(--k)) rgba(240, 207, 99, .3); transition: box-shadow .2s;
 }
+/* A player's own picture sits on the end of the plate like a medal. */
+.face-pic { display: none; position: absolute; left: calc(-4.5 * var(--k)); top: calc(-1 * var(--k)); width: calc(33 * var(--k)); height: calc(33 * var(--k)); border-radius: 50%; object-fit: cover; background: #1b0b0e; box-shadow: 0 0 0 calc(1.3 * var(--k)) #f0cf63, 0 calc(1.5 * var(--k)) calc(4 * var(--k)) rgba(0, 0, 0, .55); }
+.plate.faced .face-pic { display: block; }
+.plate.faced .plate-in { padding-left: calc(32 * var(--k)); padding-right: calc(6 * var(--k)); }
+/* Gone, but expected back: first the whole game waits, then a CPU plays under the same name. */
+.beacon { width: calc(134 * var(--k)); height: calc(150 * var(--k)); border-radius: calc(16 * var(--k)); opacity: 0; background: radial-gradient(ellipse at 50% 60%, rgba(255, 150, 60, .34), rgba(255, 120, 40, .1) 62%, rgba(255, 120, 40, 0) 74%); box-shadow: inset 0 0 0 calc(2 * var(--k)) rgba(255, 164, 74, .85); transition: opacity .25s; }
+.beacon.on { opacity: 1; animation: beacon 1.3s ease-in-out infinite; }
+@keyframes beacon { 0%, 100% { opacity: 1; } 50% { opacity: .38; } }
+.plate.lost .plate-in { box-shadow: 0 0 0 calc(2.4 * var(--k)) #ff9a3c, 0 0 calc(12 * var(--k)) calc(3 * var(--k)) rgba(255, 140, 50, .7); }
+.plate.lost .face-pic, .plate.standin .face-pic { filter: grayscale(1) brightness(.72); }
+.plate.standin .plate-in { box-shadow: 0 calc(1.5 * var(--k)) calc(5 * var(--k)) rgba(0, 0, 0, .45), inset 0 0 0 calc(1.2 * var(--k)) rgba(255, 164, 74, .7); }
+.plate.lost .tag { opacity: 1; font-weight: 700; color: #ffb05e; font-size: calc(11 * var(--k)); }
+.plate.me.lost .tag { color: #a3230f; }
+.plate.faced.standin .tag { display: none; } /* the name needs the room, and the line below says enough */
+.cash.words { color: #ffb05e; font-size: calc(10.4 * var(--k)); font-weight: 600; letter-spacing: -.01em; }
+.plate.me .cash.words { color: #a3230f; }
+.plate.faced .cash.words { font-size: calc(9 * var(--k)); letter-spacing: -.02em; }
+.plate.faced.standin .plate-in { padding-left: calc(30 * var(--k)); padding-right: calc(4 * var(--k)); }
 .plate .line { display: flex; justify-content: space-between; align-items: baseline; line-height: calc(12.4 * var(--k)); white-space: nowrap; }
 .who { font-size: calc(11.4 * var(--k)); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .tag { font-size: calc(9 * var(--k)); opacity: .65; margin-left: calc(4 * var(--k)); }
@@ -165,11 +198,11 @@ svg { display: block; }
 .net { font-size: calc(11.5 * var(--k)); font-weight: 700; }
 .net.good { color: #8fe0a9; }
 .net.bad { color: #f09a92; }
-.plate.me { background: var(--ivory); color: var(--ink); }
+.plate.me .plate-in { background: var(--ivory); color: var(--ink); }
 .plate.me .cash { color: #7a4d06; }
 .plate.me .net.good { color: #17734a; }
 .plate.me .net.bad { color: #ad2a2a; }
-.plate.active { box-shadow: 0 0 0 calc(2 * var(--k)) var(--yellow), 0 calc(2 * var(--k)) calc(9 * var(--k)) rgba(0, 0, 0, .5); }
+.plate.active .plate-in { box-shadow: 0 0 0 calc(2 * var(--k)) var(--yellow), 0 calc(2 * var(--k)) calc(9 * var(--k)) rgba(0, 0, 0, .5); }
 .plate.out { opacity: .55; }
 .bar { position: absolute; left: 0; right: 0; top: 0; height: calc(3 * var(--k)); background: var(--ember); transform-origin: left; transform: scaleX(0); }
 
@@ -324,7 +357,13 @@ svg { display: block; }
 .turn-clock.hurry { background: var(--ember); color: #fff; }
 .say { flex-direction: column; text-align: center; line-height: 1.2; }
 .say strong { font-weight: 700; font-size: calc(19 * var(--u)); display: block; }
-.say span { font-size: calc(13.5 * var(--u)); opacity: .85; white-space: pre; }
+.say span { display: block; font-size: calc(13.5 * var(--u)); opacity: .85; white-space: pre; }
+/* While the game waits for someone. */
+.mode.hold .plaque { min-width: calc(92 * var(--u)); background: #6a4a2c; }
+.paused .cards, .paused .actor.hand, .paused .actor.house, .paused .shoe, .paused .discard { filter: saturate(.72) brightness(.86); }
+.paused .actor button, .paused .cut-hit { pointer-events: none; }
+.signal { width: calc(30 * var(--u)); height: calc(30 * var(--u)); border-radius: 50%; margin-right: calc(4 * var(--u)); border: calc(3.4 * var(--u)) solid rgba(255, 176, 94, .28); border-top-color: #ffb05e; animation: seek 1s linear infinite; }
+@keyframes seek { to { transform: rotate(360deg); } }
 .mode.insure .say { text-align: left; margin-right: calc(6 * var(--u)); }
 .mode.insure .say strong { font-size: calc(17 * var(--u)); }
 .mode.insure .say span { font-size: calc(12.5 * var(--u)); }
@@ -380,8 +419,9 @@ svg { display: block; }
 
 @media (prefers-reduced-motion: reduce) {
   .party-sign.done .party-amount { animation: none; }
-  .card, .inner > *, .chart, .plaque, .deal, .pay-card, .actor, .far { transition-duration: .01s !important; }
-  .pick.sevens.asking, .pick.sevens.asking .ico { animation: none; }
+  .card, .card.thrown, .inner > *, .chart, .mirror i, .plaque, .deal, .pay-card, .actor, .far { transition-duration: .01s !important; }
+  .pick.sevens.asking, .pick.sevens.asking .ico, .beacon.on { animation: none; }
+  .signal { animation-duration: 4s; }
 }
 
 /* ------------------------------------------------------------------ menus */
@@ -450,6 +490,15 @@ input::placeholder { color: #8b8e82; }
 .name-field { display: flex; align-items: center; }
 .name-field span { font-weight: 600; font-size: calc(15 * var(--u)); margin-right: calc(10 * var(--u)); white-space: nowrap; }
 .name-field input { width: calc(170 * var(--u)); }
+.who-am-i { display: flex; align-items: center; }
+.icon-button { flex: none; width: calc(44 * var(--u)); height: calc(44 * var(--u)); margin-right: calc(16 * var(--u)); border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(4, 22, 15, .45); color: var(--yellow); box-shadow: 0 0 0 calc(1.8 * var(--u)) var(--yellow); }
+.icon-button img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.icon-button .ico { width: 62%; height: 62%; }
+.icon-button:active { filter: brightness(.85); }
+.comeback { align-self: stretch; display: flex; align-items: center; margin-top: calc(8 * var(--u)); padding: calc(7 * var(--u)) calc(8 * var(--u)) calc(7 * var(--u)) calc(14 * var(--u)); border-radius: calc(9 * var(--u)); background: var(--ivory); color: var(--ink); font-size: calc(14 * var(--u)); line-height: 1.25; }
+.comeback span { margin-right: auto; }
+.comeback strong { display: block; font-size: calc(16 * var(--u)); }
+.comeback .act { margin-left: calc(8 * var(--u)); height: calc(38 * var(--u)); }
 .multi-choices { display: flex; margin: auto 0; padding: calc(8 * var(--u)) 0; }
 .multi-choices .circle { width: calc(150 * var(--u)); height: calc(150 * var(--u)); margin: 0 calc(26 * var(--u)); }
 .multi-choices .circle-title { font-size: calc(26 * var(--u)); }
@@ -487,6 +536,7 @@ input::placeholder { color: #8b8e82; }
 .lobby-head .hint { margin: 0 0 0 calc(10 * var(--u)); white-space: nowrap; }
 .players { list-style: none; margin-top: calc(5 * var(--u)); }
 .players li { height: calc((37.5 + var(--spare, 0) * .05) * var(--u)); margin-bottom: calc(4.5 * var(--u)); border-radius: calc(8 * var(--u)); display: flex; align-items: center; padding: 0 calc(8 * var(--u)); background: rgba(4, 22, 15, .42); }
+.players .face-dot { width: calc(31 * var(--u)); height: calc(31 * var(--u)); flex: none; margin: 0 calc(10 * var(--u)) 0 calc(-1 * var(--u)); border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 calc(1.4 * var(--u)) var(--yellow); }
 .players .chip-art, .players .spot { width: calc(29 * var(--u)); height: calc(29 * var(--u)); flex: none; margin-right: calc(11 * var(--u)); }
 .players .spot { border-radius: 50%; border: calc(1.6 * var(--u)) dashed rgba(234, 243, 230, .6); }
 .players .cpu .spot { border-style: solid; border-color: rgba(234, 243, 230, .3); }
@@ -540,6 +590,22 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 calc
 .mute .ico { width: calc(19 * var(--u)); height: calc(19 * var(--u)); margin-right: calc(8 * var(--u)); }
 .mute.on { background: var(--ember); color: #fff; }
 
+/* ------------------------------------------------------------------ the player icon */
+.icon-picker { display: flex; align-items: center; padding: calc(6 * var(--u)) calc(3 * var(--u)) calc(3 * var(--u)); }
+.icon-frame { flex: none; width: calc(168 * var(--u)); height: calc(168 * var(--u)); margin-right: calc(20 * var(--u)); border-radius: 50%; overflow: hidden; background: #14342a; box-shadow: 0 0 0 calc(4 * var(--u)) #d7a63a; }
+.icon-view { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+canvas.icon-view { touch-action: none; cursor: grab; }
+.icon-view.none { display: flex; align-items: flex-end; justify-content: center; color: rgba(240, 207, 99, .75); }
+.icon-view.none .ico { width: 86%; height: 86%; }
+.icon-side { flex: 1 1 0; min-width: 0; }
+.icon-say { min-height: calc(42 * var(--u)); }
+.icon-zoom > span { width: calc(52 * var(--u)); }
+.icon-acts { display: flex; flex-wrap: wrap; margin: calc(8 * var(--u)) 0 0 calc(-8 * var(--u)); }
+.icon-acts .act { margin: calc(8 * var(--u)) 0 0 calc(8 * var(--u)); }
+.pick-file { position: relative; display: inline-flex; align-items: center; overflow: hidden; cursor: pointer; }
+.pick-file input { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; font-size: 100px; cursor: pointer; }
+.pick-file:has(input:focus-visible) { outline: 2px solid var(--yellow); outline-offset: 2px; }
+
 /* The menu at the table: the sound on one side, everything to do on the other. */
 .dialog.table-menu { max-width: calc(640 * var(--u)); }
 .menu-cols { display: flex; align-items: stretch; margin-top: calc(6 * var(--u)); }
@@ -551,6 +617,9 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 calc
 .menu-cols .style-now { display: flex; align-items: center; height: calc(74 * var(--u)); }
 .style-now .mini { position: relative; flex: none; width: calc(64 * var(--u)); height: calc(60 * var(--u)); margin-right: calc(12 * var(--u)); --k: calc(.86 * var(--u)); }
 .style-now span { line-height: 1.25; }
+.menu-cols .icon-now { display: flex; align-items: center; height: calc(46 * var(--u)); }
+.icon-now img, .icon-now .ico { flex: none; width: calc(34 * var(--u)); height: calc(34 * var(--u)); border-radius: 50%; margin-right: calc(12 * var(--u)); object-fit: cover; }
+.icon-now .ico { background: #14342a; color: var(--yellow); padding: calc(4 * var(--u)); }
 .style-now b { display: block; font-size: calc(17 * var(--u)); }
 
 .mini .card { left: calc(50% - 23 * var(--k)); top: calc(50% - 32 * var(--k)); transition: none; }

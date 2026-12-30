@@ -36,8 +36,9 @@ export const PACE = {
   sevensWin: 1500,
   sevensBigWin: 2600,
   sevensParty: 5400, // three 7s for a person: time for the celebration, at any dealing speed
-  peek: 1000,
-  noBlackjack: 700,
+  peek: 2300, // the house slides its cards onto the mirror and has a look
+  noBlackjack: 800,
+  blackjack: 1900, // time to take in what just happened
   beforeTurn: 260,
   afterCard: 480,
   afterMove: 320,
@@ -458,8 +459,9 @@ export class Table {
       if (blackjack) this._pay(s, s.insurance * 3);
       s.insuranceNet = blackjack ? s.insurance * 2 : -s.insurance;
     }
+    this.turn++; // tells every screen that the house has looked, also when it has nothing to show
     this._changed();
-    await this._sleep(blackjack || insured ? PACE.reveal + PACE.noBlackjack : PACE.noBlackjack);
+    await this._sleep(blackjack ? PACE.blackjack : insured ? PACE.reveal + PACE.noBlackjack : PACE.noBlackjack);
     return blackjack;
   }
 
@@ -487,7 +489,7 @@ export class Table {
         if (hand.cards.length === 1) {
           this._changed();
           await this._sleep(PACE.beforeTurn);
-          await this._dealTo(hand);
+          await this._dealTo(seat, hand);
           if (valueOf(hand.cards[0].c) === 11) hand.done = true; // split aces get one card each
         }
         while (!hand.done) {
@@ -506,12 +508,14 @@ export class Table {
     this.active = null;
   }
 
-  async _dealTo(hand) {
+  async _dealTo(seat, hand) {
     hand.cards.push(this._draw());
     if (handTotal(codes(hand.cards)).total > 21) {
       hand.done = true;
       hand.outcome = 'bust';
       hand.net = -hand.bet;
+      // The Tie bet rides on the first hand. Over 21 can't tie with anything, so the house takes it now.
+      if (hand === seat.hands[0] && seat.tie > 0) seat.tieNet = this._settleSide(seat, seat.tie, 0);
     }
     this._changed();
     await this._sleep(PACE.afterCard);
@@ -560,7 +564,7 @@ export class Table {
 
   async _apply(seat, hand, move) {
     if (move === 'hit') {
-      await this._dealTo(hand);
+      await this._dealTo(seat, hand);
       return;
     }
     if (move === 'double') {
@@ -570,7 +574,7 @@ export class Table {
       hand.doubled = true;
       this._changed();
       await this._sleep(PACE.afterMove);
-      await this._dealTo(hand);
+      await this._dealTo(seat, hand);
       hand.done = true;
       return;
     }
@@ -583,7 +587,7 @@ export class Table {
       seat.hands.splice(seat.hands.indexOf(hand) + 1, 0, other);
       this._changed();
       await this._sleep(PACE.afterCard);
-      await this._dealTo(hand);
+      await this._dealTo(seat, hand);
       if (valueOf(hand.cards[0].c) === 11) hand.done = true;
       return;
     }
@@ -619,8 +623,8 @@ export class Table {
         h.net = returned - h.bet;
         this._pay(s, returned);
       }
-      if (s.tie > 0) {
-        // The Tie bet rides on the seat's first hand.
+      if (s.tie > 0 && s.tieNet === null) {
+        // The Tie bet rides on the seat's first hand. (After a bust it is long gone, see _dealTo.)
         s.tieNet = this._settleSide(s, s.tie, s.hands[0].outcome === 'push' ? TIE_PAYS : 0);
       }
       s.net = s.returned - s.staked;
@@ -712,12 +716,15 @@ export class Table {
     return true;
   }
 
-  /** The person in this seat has gone: a CPU carries on with their cards, bets and money. */
-  giveToCpu(i) {
+  /**
+   * The person in this seat has gone: a CPU carries on with their cards, bets and money. With
+   * `standIn` it does so under their name, because they may come back.
+   */
+  giveToCpu(i, standIn = false) {
     const s = this.seats[i];
     if (!s || s.kind === 'cpu') return;
     s.profile = makeCpu(this.random, this.seats.map((x) => x.name));
-    s.name = s.profile.name;
+    if (!standIn) s.name = s.profile.name;
     s.kind = 'cpu';
     s.input = null;
     s.cpuSince = this.clock.now() + 600 * this.speed;
@@ -735,6 +742,11 @@ export class Table {
     s.input = null;
     this._changed();
     this._poke();
+  }
+
+  /** Send everyone a fresh look at the table, for example after a pause. */
+  refresh() {
+    this._changed();
   }
 
   // ---------------------------------------------------------------- what everyone can see

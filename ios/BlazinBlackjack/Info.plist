@@ -26,8 +26,12 @@
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Multiplayer uses Bluetooth to find and connect to phones nearby. Nothing else.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>To take a picture for your player icon.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Online games connect straight to the other players’ phones when they are on the same Wi-Fi.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>To choose a picture for your player icon.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

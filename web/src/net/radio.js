@@ -40,6 +40,7 @@ export class Link {
     this.onMessage = onMessage;
     this.onBroken = onBroken;
     this.queue = [];
+    this.later = []; // goes out when there is nothing else to say
     this.packets = null; // what is left of the message being sent
     this.serial = 0;
     this.waiting = false;
@@ -62,6 +63,13 @@ export class Link {
     this._pump();
   }
 
+  /** For what can wait, such as pictures: the game's own messages always go first. */
+  sendLater(message) {
+    if (this.closed) return;
+    this.later.push({ bytes: utf8(JSON.stringify(message)), replace: null });
+    this._pump();
+  }
+
   get idle() {
     return !this.waiting && !this.packets && this.queue.length === 0;
   }
@@ -69,7 +77,7 @@ export class Link {
   _pump() {
     if (this.closed || this.waiting) return;
     if (!this.packets) {
-      const next = this.queue.shift();
+      const next = this.queue.shift() || this.later.shift();
       if (!next) return;
       this.packets = toPackets(next.bytes, this.size, this.serial);
       this.serial = (this.serial + this.packets.length) & 0x3f;
@@ -149,6 +157,7 @@ export class Link {
   close() {
     this.closed = true;
     this.queue = [];
+    this.later = [];
     this.packets = null;
     this._clearTimer();
   }

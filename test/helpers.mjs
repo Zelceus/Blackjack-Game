@@ -1,5 +1,6 @@
 import { VirtualClock } from '../web/src/core/clock.js';
 import { RANKS, SUITS } from '../web/src/core/cards.js';
+import { toBase64 } from '../web/src/net/bytes.js';
 
 /** '10h' -> card number */
 export function card(s) {
@@ -40,6 +41,14 @@ export function rng(seed) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** Bytes that start like a real JPEG of 96 x 96, and weigh as much. */
+export function picture(seed, size = 3200, side = 96) {
+  const random = rng(seed);
+  const b = Uint8Array.from({ length: size }, () => Math.floor(random() * 256));
+  b.set([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc0, 0, 17, 8, side >> 8, side & 255, side >> 8, side & 255, 3]);
+  return toBase64(b);
 }
 
 /** Run the event loop + virtual clock until `done()` or a step limit. */

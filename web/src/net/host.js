@@ -1,7 +1,9 @@
+import { PausableClock } from '../core/clock.js';
 import { Table } from '../core/table.js';
 import { RULES } from '../core/rules.js';
 import { cleanName } from './bytes.js';
 import { encodeAdvert, PROTOCOL, ROOM_NAME_MAX } from './advert.js';
+import { IconBook, IconSwap, isIconId } from './icons.js';
 import { Link } from './radio.js';
 import { sha256Hex } from './sha256.js';
 
@@ -10,6 +12,8 @@ const PING_AFTER = 3000;
 const GONE_AFTER = 16000;
 const HELLO_WITHIN = 12000;
 const MAX_TRIES = 5;
+/** How long the whole table waits for someone whose connection broke, before a CPU plays for them. */
+export const HOLD = 30000;
 export const NAME_MAX = 12;
 
 export const cleanPlayerName = (s) => cleanName(s, NAME_MAX, 'Player');
@@ -21,10 +25,12 @@ const token = (random) => Array.from({ length: 4 }, () => Math.floor(random() * 
  * The phone that opened the room. It runs the one real table; everyone else sends their taps here
  * and gets back a snapshot of what is on the felt.
  *
- * `ui` callbacks: lobby(state), view(view), started(), notice(text), hosting(ok, why)
+ * `ui` callbacks: lobby(state), view(view), started(), notice(text, shown), hosting(ok, why),
+ * and optionally away(state) for who is missing and faces(ids) for the player icons, both by seat.
+ * `shown` says that a screen which draws away() needs no words about it.
  */
 export class HostSession {
-  constructor({ radio, clock, name, room, options, ui, random = Math.random, tableExtras = {} }) {
+  constructor({ radio, clock, name, icon = '', icons = new IconBook(), room, options, ui, random = Math.random, tableExtras = {} }) {
     this.radio = radio;
     this.clock = clock;
     this.ui = ui;
@@ -38,10 +44,15 @@ export class HostSession {
     };
     this.options = { ...options };
     this.phase = 'lobby';
-    this.players = [{ name: cleanPlayerName(name), host: true, ready: true, peer: null }];
+    this.players = [{ name: cleanPlayerName(name), host: true, ready: true, peer: null, icon }];
+    this.icons = icons;
     this.peers = new Map();
-    this.away = new Map(); // dropped mid-game, may come back: token -> { seat, name }
+    this.known = new Set(); // tokens of everyone let in so far; they don't have to knock again
+    // Gone in the middle of a game, but welcome back: token -> { seat, name, icon, until, timer }.
+    // The game stands still for whoever has an `until`; for the others a CPU is playing.
+    this.away = new Map();
     this.table = null;
+    this.tableClock = null; // the table's own clock, which stops while everyone waits
     this.seat = 0;
     this.hosting = null; // null = starting, true, or false
     this.advertised = '';
@@ -140,25 +151,137 @@ export class HostSession {
     if (!peer) return;
     this.peers.delete(id);
     peer.link.close();
+    if (peer.swap) peer.swap.stop();
     this._removePlayer(peer, why);
   }
 
   _removePlayer(peer, why) {
     const i = this.players.findIndex((p) => p.peer === peer);
     if (i < 0) return;
-    const { name, seat } = this.players[i];
+    const { name, seat, icon } = this.players[i];
     this.players.splice(i, 1);
     if (this.phase === 'playing' && this.table) {
-      if (why === 'lost') this.away.set(peer.token, { seat, name });
-      this.table.giveToCpu(seat);
-      const cpu = this.table.seats[seat].name;
-      this._notice(why === 'lost'
-        ? `${name} lost connection. ${cpu} (CPU) is playing their hand.`
-        : `${name} left. ${cpu} (CPU) takes over.`);
-    } else if (why !== 'kicked') {
+      if (why === 'kicked') {
+        this.known.delete(peer.token);
+        this.table.giveToCpu(seat);
+        this._notice(`${name} left. ${this.table.seats[seat].name} (CPU) takes over.`);
+      } else {
+        const gone = { seat, name, icon, until: null, timer: null };
+        this.away.set(peer.token, gone);
+        if (why === 'lost') this._waitFor(gone);
+        else {
+          this.table.giveToCpu(seat, true);
+          this._notice(`${name} left. A CPU plays for them.`);
+        }
+      }
+      this._awayChanged();
+      this._facesChanged();
+    } else if (why === 'kicked') {
+      this.known.delete(peer.token);
+    } else {
       this._notice(`${name} left the room.`);
     }
     this._lobbyChanged();
+  }
+
+  // ---------------------------------------------------------------- waiting for someone to come back
+
+  /** Is the game standing still for someone? */
+  get waiting() {
+    return [...this.away.values()].some((a) => a.until !== null);
+  }
+
+  /** Someone's connection broke: stop the table, and give them half a minute to get back to it. */
+  _waitFor(gone) {
+    gone.until = this.clock.now() + HOLD;
+    gone.timer = this.clock.setTimeout(() => {
+      gone.timer = null;
+      this._standIn(gone);
+      this._awayChanged();
+    }, HOLD);
+    this.tableClock.stop();
+    this._notice(`${gone.name} lost connection. The game waits up to ${HOLD / 1000} seconds for them.`, true);
+  }
+
+  /** The wait is over: a CPU plays on under the same name, until the player is back after all. */
+  _standIn(gone) {
+    if (gone.timer !== null) this.clock.clearTimeout(gone.timer);
+    gone.timer = null;
+    gone.until = null;
+    this.table.giveToCpu(gone.seat, true);
+    this._notice(`${gone.name} isn\u2019t back yet. A CPU plays for them until then.`);
+  }
+
+  /** The host has had enough of waiting. */
+  stopWaiting() {
+    for (const gone of this.away.values()) if (gone.until !== null) this._standIn(gone);
+    this._awayChanged();
+  }
+
+  _forgetAway() {
+    for (const gone of this.away.values()) if (gone.timer !== null) this.clock.clearTimeout(gone.timer);
+    this.away.clear();
+  }
+
+  /** Who is missing. `left` is how many milliseconds the table still waits, or -1 once a CPU plays for them. */
+  awayState() {
+    const now = this.clock.now();
+    return {
+      paused: this.waiting,
+      seats: [...this.away.values()].map((a) => ({ seat: a.seat, left: a.until === null ? -1 : Math.max(0, a.until - now) })),
+    };
+  }
+
+  _awayChanged() {
+    if (this.phase !== 'playing' || !this.table) return;
+    const state = this.awayState();
+    for (const p of this.peers.values()) if (p.state === 'in') this._sendAway(p, state);
+    if (this.ui.away) this.ui.away(state);
+    if (!state.paused && this.tableClock.stopped) {
+      this.tableClock.go();
+      this.table.refresh(); // with the time everyone still has
+    }
+  }
+
+  _sendAway(peer, state) {
+    if (peer.swap) peer.link.send({ t: 'away', p: state.paused ? 1 : 0, l: state.seats.map((a) => [a.seat, a.left]) }, 'away');
+  }
+
+  // ---------------------------------------------------------------- player icons
+
+  /** The icon ids in the order of the seats; in the lobby, in the order of the list. */
+  faces() {
+    if (this.phase !== 'playing') return this.players.map((p) => p.icon || '');
+    const out = Array(RULES.seats).fill('');
+    for (const p of [...this.players, ...this.away.values()]) out[p.seat] = p.icon || '';
+    return out;
+  }
+
+  _facesChanged() {
+    if (this.phase === 'closed') return;
+    const faces = this.faces();
+    for (const p of this.peers.values()) if (p.state === 'in') this._sendFaces(p, faces);
+    if (this.ui.faces) this.ui.faces(faces);
+  }
+
+  _sendFaces(peer, faces) {
+    const key = `${this.phase}${faces.join()}`;
+    if (!peer.swap || peer.faces === key) return;
+    peer.faces = key;
+    peer.link.send({ t: 'faces', l: faces }, 'faces');
+  }
+
+  /** The host picked another icon. */
+  setIcon(id) {
+    this.players[0].icon = id;
+    this._facesChanged();
+  }
+
+  _setIcon(peer, id) {
+    if (!peer.player || !peer.swap) return;
+    peer.player.icon = isIconId(id) ? id : '';
+    peer.swap.want(peer.player.icon);
+    this._facesChanged();
   }
 
   /** Say something to one phone, then hang up once it has gone out. */
@@ -197,7 +320,12 @@ export class HostSession {
       default:
     }
     if (peer.state !== 'in') return;
+    if (peer.swap && peer.swap.message(m)) return;
     const player = peer.player;
+    if (m.t === 'me') {
+      this._setIcon(peer, m.f);
+      return;
+    }
     if (m.t === 'rs' || m.t === 'damaged') {
       this._sendState(peer);
       return;
@@ -227,6 +355,17 @@ export class HostSession {
       return;
     }
     peer.name = cleanPlayerName(m.n);
+    // Since version 1.5 a phone says which icon it has, or '' for none. Older ones know nothing of icons.
+    if (typeof m.f === 'string') {
+      peer.icon = m.f;
+      peer.swap = new IconSwap({
+        book: this.icons, clock: this.clock, link: peer.link,
+        onIcon: (id) => {
+          for (const p of this.peers.values()) if (p.swap) p.swap.arrived(id);
+          if (this.ui.faces) this.ui.faces(this.faces());
+        },
+      });
+    }
     if (typeof m.k === 'string') {
       // The same phone reconnecting before we noticed its old connection had died.
       for (const p of [...this.peers.values()]) {
@@ -236,22 +375,29 @@ export class HostSession {
         }
       }
     }
-    const back = this.phase === 'playing' && typeof m.k === 'string' ? this.away.get(m.k) : null;
-    if (back && this.table && this.table.seats[back.seat].kind === 'cpu') {
+    const back = this.phase === 'playing' && this.table && typeof m.k === 'string' ? this.away.get(m.k) : null;
+    if (back) {
       this.away.delete(m.k);
+      if (back.timer !== null) this.clock.clearTimeout(back.timer);
       peer.token = m.k;
       peer.state = 'in';
-      peer.player = { name: back.name, host: false, ready: true, peer, seat: back.seat };
+      peer.player = { name: back.name, host: false, ready: true, peer, seat: back.seat, icon: back.icon };
       this.players.push(peer.player);
       this.players.sort((a, b) => a.seat - b.seat); // back where they were in the list, too
-      peer.link.send({ t: 'ok', k: peer.token });
-      this.table.giveToHuman(back.seat, back.name);
+      this._welcome(peer);
+      this.table.giveToHuman(back.seat, back.name); // if a CPU had taken over by now
       this._sendState(peer);
       this._notice(`${back.name} is back.`);
+      if (peer.swap) this._setIcon(peer, peer.icon);
+      this._awayChanged();
       this._lobbyChanged();
       return;
     }
     if (!this._hasRoom(peer)) return;
+    if (typeof m.k === 'string' && this.known.has(m.k)) { // dropped out of the lobby: no need to ask again
+      this._admit(peer, m.k);
+      return;
+    }
     if (this.room.password) {
       peer.state = 'locked';
       peer.link.send({ t: 'room', n: this.room.name, c: peer.nonce });
@@ -284,18 +430,24 @@ export class HostSession {
     else peer.link.send({ t: 'no', w: 'password', left: MAX_TRIES - peer.tries });
   }
 
-  _admit(peer) {
+  _welcome(peer) {
+    peer.link.send({ t: 'ok', k: peer.token, f: 1 }); // f: this host waits for people, and passes on icons
+  }
+
+  _admit(peer, known) {
     peer.state = 'in';
-    peer.token = token(this.random);
+    peer.token = known || token(this.random);
+    this.known.add(peer.token);
     let name = peer.name;
     for (let n = 2; this.players.some((p) => p.name === name); n++) {
       name = Array.from(peer.name).slice(0, NAME_MAX - 2).join('').trim() + ' ' + n;
     }
-    peer.player = { name, host: false, ready: false, peer, seat: -1 };
+    peer.player = { name, host: false, ready: false, peer, seat: -1, icon: '' };
     this.players.push(peer.player);
-    peer.link.send({ t: 'ok', k: peer.token });
+    this._welcome(peer);
     this._notice(`${name} joined.`);
     this._lobbyChanged();
+    if (peer.swap) this._setIcon(peer, peer.icon);
   }
 
   // ---------------------------------------------------------------- the lobby
@@ -317,6 +469,7 @@ export class HostSession {
       const state = this.lobby();
       for (const p of this.peers.values()) if (p.state === 'in') this._sendLobby(p, state);
       this.ui.lobby(state);
+      this._facesChanged();
     }
   }
 
@@ -327,15 +480,18 @@ export class HostSession {
   _sendState(peer) {
     if (this.phase === 'lobby') {
       this._sendLobby(peer, this.lobby());
-      return;
+    } else {
+      peer.link.send({ t: 'go', s: peer.player.seat, o: this.options });
+      peer.link.send({ t: 'v', view: this.table.view() }, 'view');
+      this._sendAway(peer, this.awayState());
     }
-    peer.link.send({ t: 'go', s: peer.player.seat, o: this.options });
-    peer.link.send({ t: 'v', view: this.table.view() }, 'view');
+    peer.faces = '';
+    this._sendFaces(peer, this.faces());
   }
 
-  _notice(text) {
-    this.ui.notice(text);
-    for (const p of this.peers.values()) if (p.state === 'in') p.link.send({ t: 'note', x: text });
+  _notice(text, shown) {
+    this.ui.notice(text, Boolean(shown));
+    for (const p of this.peers.values()) if (p.state === 'in') p.link.send({ t: 'note', x: text, ...(shown ? { w: 1 } : {}) });
   }
 
   setRoom({ name, password, max }) {
@@ -369,22 +525,24 @@ export class HostSession {
   start() {
     if (this.phase !== 'lobby') return;
     this.phase = 'playing';
-    this.away.clear();
+    this._forgetAway();
     this.players.forEach((p, i) => { p.seat = i; });
     const seats = [];
     for (let i = 0; i < RULES.seats; i++) {
       seats.push(this.players[i] ? { name: this.players[i].name, kind: 'human' } : { kind: 'cpu' });
     }
+    this.tableClock = new PausableClock(this.clock);
     this.table = new Table({
       seats,
       options: this.options,
-      clock: this.clock,
+      clock: this.tableClock,
       ...this.tableExtras,
       onChange: (t) => this._broadcast(t),
     });
     this._advertise(false);
     for (const p of this.peers.values()) if (p.state === 'in') p.link.send({ t: 'go', s: p.player.seat, o: this.options });
     this.ui.started(this.seat, this.options);
+    this._facesChanged();
     this.table.start();
   }
 
@@ -401,7 +559,7 @@ export class HostSession {
     this.table.stop();
     this.table = null;
     this.phase = 'lobby';
-    this.away.clear();
+    this._forgetAway();
     for (const p of this.players) if (!p.host) p.ready = false;
     this._lobbyChanged();
   }
@@ -427,6 +585,7 @@ export class HostSession {
   _leave(done) {
     if (this.table) this.table.stop();
     this.table = null;
+    this._forgetAway();
     this.phase = 'closed';
     if (this.ticker !== null) this.clock.clearTimeout(this.ticker);
     const links = [];
@@ -443,7 +602,10 @@ export class HostSession {
         return;
       }
       this.clock.setTimeout(() => {
-        for (const p of this.peers.values()) p.link.close();
+        for (const p of this.peers.values()) {
+          p.link.close();
+          if (p.swap) p.swap.stop();
+        }
         this.peers.clear();
         this.radio.command({ c: 'unhost' });
         for (const off of this.off) off();

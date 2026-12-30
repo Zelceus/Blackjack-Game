@@ -1,7 +1,8 @@
 // Plays two rounds online for real, to see that friends can: one browser runs the app and hosts a
 // room, another opens the invite link. Everything between them goes over the internet, through the
 // same relays the app uses. Along the way it looks at the pictures, too: cards have to show their
-// faces, and nothing may be left lying in the corner of the screen.
+// faces, and nothing may be left lying in the corner of the screen. Player icons have to come through,
+// and the friend leaves, comes back, and comes back once more after closing the page.
 // The "Put the web copy online" action runs this after every update.
 //
 //   npm install --no-save playwright && npx playwright install webkit
@@ -76,6 +77,22 @@ async function facesShow(page, who) {
   assert.ok(seen.every((x) => x > 0.4), `${who}: cards show their faces (${seen.map((x) => x.toFixed(2))})`);
   return true;
 }
+/** Choose a player icon: a plain picture in one color, as if it came from the phone. */
+async function icon(page, color) {
+  const data = await page.evaluate((c) => {
+    const el = Object.assign(document.createElement('canvas'), { width: 1200, height: 900 });
+    const g = el.getContext('2d');
+    g.fillStyle = c;
+    g.fillRect(0, 0, 1200, 900);
+    return el.toDataURL('image/jpeg').split(',')[1];
+  }, color);
+  await page.locator('input[type=file]').setInputFiles({ name: 'me.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(data, 'base64') });
+  await tap(page, 'Use this picture');
+  await tap(page, 'Done');
+  return page.evaluate(() => window.__app.icons.url(window.__app.icon));
+}
+const faces = (page) => page.evaluate(() => window.__app.screen.seats.slice(0, 2).map((x) => (x.plate.classList.contains('faced') ? x.face.src : null)));
+const seated = (page) => page.waitForFunction(() => { const a = window.__app; const s = a.screen; return a.session && a.session.state === 'playing' && s.view && !s.view.seats[1].cpu && !s.paused; }, null, { timeout: 60000 });
 const mode = (page, m) => page.waitForFunction((x) => window.__app.screen.mode === x, m, { timeout: 45000 });
 
 try {
@@ -87,6 +104,8 @@ try {
   }
   // Against the real site the host is the app itself, the way it sits in the Android and iPhone apps.
   const host = await phone('host', server ? site : `file://${root}dist/index.html`);
+  await tap(host, 'Player icon');
+  const pictures = [await icon(host, '#c03020')];
   await tap(host, 'Multiplayer');
   await host.getByLabel('Your name').fill('Host');
   await tap(host, /^Online/);
@@ -103,6 +122,8 @@ try {
   await guest.locator('.dialog').getByRole('button', { name: 'Join' }).tap();
   await guest.getByRole('button', { name: 'Ready' }).waitFor({ timeout: 40000 });
   console.log('the friend got in through the link');
+  await tap(guest, 'Player icon');
+  pictures.push(await icon(guest, '#2040c0'));
   await tap(guest, 'Ready');
   await wait(600);
   await tap(host, 'Start');
@@ -141,6 +162,26 @@ try {
   assert.deepEqual(a.money, b.money, 'both see the same money');
   assert.equal(b.money[1][0], 'Friend');
   assert.equal(b.money[1][2], false);
+  for (const p of both) assert.deepEqual(await faces(p), pictures, 'both see both icons');
+  console.log('player icons came through');
+
+  // The friend leaves and goes back, and then has to open the page again in the middle of the game.
+  await guest.getByRole('button', { name: 'Menu' }).tap();
+  await tap(guest, /^Leave, and let a CPU/);
+  await host.waitForFunction(() => window.__app.screen.view.seats[1].cpu, null, { timeout: 20000 });
+  assert.equal(await host.evaluate(() => window.__app.screen.view.seats[1].name), 'Friend');
+  await tap(guest, 'Go back');
+  await seated(guest);
+  console.log('left, and back in the same seat');
+  await guest.goto(site);
+  await guest.waitForFunction(() => window.__app);
+  await guest.getByText('Go back to your game?').waitFor({ timeout: 5000 });
+  await tap(guest, 'Go back');
+  await seated(guest);
+  await host.waitForFunction(() => !window.__app.screen.paused && !window.__app.screen.view.seats[1].cpu && window.__app.screen.missing.size === 0, null, { timeout: 20000 });
+  for (let i = 0; i < 40 && (await faces(guest)).some((x) => !x); i++) await wait(250);
+  assert.deepEqual(await faces(guest), pictures);
+  console.log('closed the page, and back in the same seat');
   assert.deepEqual(errors, []);
   for (const p of both) assert.deepEqual(await p.evaluate(() => window.__stray), [], 'nothing in the corner');
   console.log(`cards show their faces (${looked.size} of 2 screens looked at), nothing in the corner`);

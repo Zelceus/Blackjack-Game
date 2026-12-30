@@ -25,7 +25,7 @@ node build.mjs       (packs the game, copies it into both apps, and makes the we
 Then build the app again, as below. Good places to start:
 
 - `web/src/core/rules.js`: payouts (Match, Tie and the 7s bet), bet limits, number of decks
-- `web/src/core/strategy.js`: the strategy chart
+- `web/src/core/strategy.js`: the strategy chart. `test/strategy.test.mjs` works out every square of it from the rules, so it notices when the two don't match
 - `web/src/core/cpu.js`: how the CPU players bet and play
 - `web/src/ui/fire.js`: the flames around a 7s bet
 - `web/src/ui/layout.js`: where everything sits, on the table and up close
@@ -33,6 +33,8 @@ Then build the app again, as below. Good places to start:
 - `web/src/ui/sound.js`: how loud every sound is, and the music
 - `web/src/ui/themes.js`: the card styles, each a small painter with its own colors
 - `web/src/ui/party.js`: the celebration for three 7s
+- `web/src/ui/icon.js` and `web/src/net/icons.js`: choosing a player icon, and passing it to the other phones
+- `web/src/net/host.js`: the host's side of a shared game. `HOLD` is how long everyone waits for a lost phone
 - `web/src/net/site.js`: the address of the web copy, for invite links
 - `web/style.css`: colors and sizes
 
@@ -45,13 +47,19 @@ sudo apt install aapt apksigner zipalign dalvik-exchange default-jdk-headless zi
 PLATFORM=/path/to/android-35/android.jar RESLIB=/path/to/android-34/android.jar android/build-apk.sh
 ```
 
-The two `android.jar` files come with the Android SDK, in its `platforms` folder. The result is `out/BlazinBlackjack.apk`. This is version 1.4. For the next update, put `VERSION_CODE=7 VERSION_NAME=1.5` in front, and raise the numbers each time.
+The two `android.jar` files come with the Android SDK, in its `platforms` folder. The result is `out/BlazinBlackjack.apk`. This is version 1.5. For the next update, put `VERSION_CODE=8 VERSION_NAME=1.6` in front, and raise the numbers each time.
 
 Phones can only share a table when they run the same version of the app. If you change what they send each other, raise `PROTOCOL` in `web/src/net/advert.js` too, so that older versions are turned away with a clear message.
 
 `android/app` uses the folder layout Android Studio expects, but there are no Gradle files.
 
 **Keep `android/signing` private.** Android only accepts an update signed with this key. Anyone who has it can make an update your phone would trust, and without it you would have to uninstall the app before installing a new version. `.gitignore` already keeps it out of Git.
+
+## When a phone drops out
+
+The host's phone runs the one real table. When it loses touch with a player it stops the table's clock for up to thirty seconds and tells everyone who is missing. If the player isn't back by then, a CPU plays on under the same name. The player's phone keeps a note about the seat (the room and a random token that only that phone and the host know), so it can go back to it, even after the app was closed, for as long as that game lasts. If the host's phone goes away for good, the game is gone with it.
+
+Player icons are pictures of 96 by 96 pixels and at most 4 KB. They stay on the phone they were chosen on, and travel to the others in small pieces whenever the game has nothing to say. Phones with version 1.4 or older play along without them.
 
 ## Sounds
 

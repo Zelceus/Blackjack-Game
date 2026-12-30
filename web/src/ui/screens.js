@@ -3,6 +3,7 @@ import { MATCHES, RULES, SEVENS, TIE_PAYS, chanceOf, odds } from '../core/rules.
 import { sameVersion } from '../net/advert.js';
 import { CODE_LENGTH, spokenCode, tidyCode } from '../net/online.js';
 import { button, h, text, toggle, use } from './dom.js';
+import { iconButton } from './icon.js';
 import { checkbox, choice, describeOptions, gameOptions } from './options.js';
 import { skins, wear } from './skins.js';
 import { sound } from './sound.js';
@@ -64,7 +65,7 @@ export function stylePicker(onPick) {
   return { body: h('div', { class: 'styles', role: 'radiogroup', 'aria-label': 'Card style' }, tiles), about };
 }
 
-export function homeScreen({ onSolo, onMulti, onRules, onSound, onStyles }) {
+export function homeScreen({ onSolo, onMulti, onRules, onSound, onStyles, onIcon }) {
   const cards = [bigCard(0), bigCard(23)]; // ace of spades, jack of hearts
   const hero = h('div', { class: 'hero-cards', 'aria-hidden': 'true' }, cards);
   const el = h('div', { class: 'home' }, h('h1', { class: 'sr' }, 'Blazin\u2019 Blackjack'),
@@ -77,7 +78,7 @@ export function homeScreen({ onSolo, onMulti, onRules, onSound, onStyles }) {
     setTimeout(() => { if (c.isConnected) sound.play('card'); c.classList.remove('waiting'); }, 260 + i * 260);
     setTimeout(() => { if (c.isConnected) sound.play('card-turn', { after: 60 }); c.classList.add('up'); skins.wake(); }, 330 + i * 260);
   });
-  return { el, felt: 'home', rail: rail([button('plain', 'Sound', onSound), button('plain', 'Card styles', onStyles)], button('plain', 'Rules and payouts', onRules)) };
+  return { el, felt: 'home', rail: rail([button('plain', 'Sound', onSound), button('plain', 'Card styles', onStyles), button('plain', 'Player icon', onIcon)], button('plain', 'Rules and payouts', onRules)) };
 }
 
 export function soloScreen({ options, onChange, onBack, onStart }) {
@@ -87,22 +88,33 @@ export function soloScreen({ options, onChange, onBack, onStart }) {
   return { el, felt: 'plain', back: onBack, rail: rail(button('plain', 'Back', onBack), button('deal on', 'Start', onStart)) };
 }
 
+/** A game this player left or fell out of, where a CPU is keeping the seat warm. */
+function comeback(seat) {
+  if (!seat) return null;
+  const el = h('div', { class: 'comeback' }, h('span', {}, h('strong', {}, seat.name), 'Your seat is still there'),
+    button('act main', 'Go back', seat.onBack), button('act', 'Forget it', () => { el.remove(); seat.onForget(); }));
+  return el;
+}
+
 /** Where the two kinds of multiplayer part ways. Each has a menu of its own from here on. */
-export function multiScreen({ name, onName, onBack, onBluetooth, onOnline }) {
+export function multiScreen({ name, onName, icon, onIcon, seat, onBack, onBluetooth, onOnline }) {
   const input = h('input', { type: 'text', maxLength: 12, value: name, placeholder: 'Player', autocomplete: 'off', autocapitalize: 'words', spellcheck: false, enterkeyhint: 'done', 'aria-label': 'Your name' });
   input.addEventListener('input', () => onName(input.value));
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+  const face = iconButton(icon, onIcon);
   const el = h('div', { class: 'multi' },
-    h('div', { class: 'multi-head' }, h('h1', {}, 'Multiplayer'), h('label', { class: 'name-field' }, h('span', {}, 'Your name'), input)),
+    h('div', { class: 'multi-head' }, h('h1', {}, 'Multiplayer'), h('div', { class: 'who-am-i' }, face.el, h('label', { class: 'name-field' }, h('span', {}, 'Your name'), input))),
+    comeback(seat),
     h('div', { class: 'multi-choices named' },
       h('div', {}, circle('Bluetooth', 'Phones nearby', onBluetooth), h('p', {}, 'Same room, no internet needed')),
       h('div', {}, circle('Online', 'Any distance', onOnline), h('p', {}, 'Over Wi-Fi or mobile data'))));
-  return { el, felt: 'plain', back: onBack, rail: rail(button('plain', 'Back', onBack)) };
+  return { el, felt: 'plain', back: onBack, rail: rail(button('plain', 'Back', onBack)), icon: face.set };
 }
 
-export function connectScreen({ online, onBack, onHost, onJoin }) {
+export function connectScreen({ online, seat, onBack, onHost, onJoin }) {
   const el = h('div', { class: 'multi' },
     h('div', { class: 'multi-head' }, h('h1', {}, online ? 'Online' : 'Bluetooth')),
+    comeback(seat),
     h('div', { class: 'multi-choices' }, circle('Host', 'Open a room', onHost), circle('Join', 'Find a room', onJoin)),
     h('p', { class: 'hint' }, online ? 'Everyone needs this game and an internet connection. Android and iPhone can play together.'
       : 'Everyone needs this app and Bluetooth on, in the same room.'));
@@ -113,12 +125,16 @@ export function connectScreen({ online, onBack, onHost, onJoin }) {
 function playerList(onRemove) {
   const el = h('ol', { class: 'players' });
   let people = 0;
+  let last = null;
+  let faces = [];
+  const show = (urls) => { faces = urls; if (last) draw(...last); };
   const draw = (lobby, me) => {
+    last = [lobby, me];
     const rows = [];
     for (let i = 0; i < RULES.seats; i++) {
       const p = lobby.players[i];
       if (p) {
-        rows.push(h('li', { class: `person${i === me ? ' me' : ''}` }, use('chip-' + [500, 2500, 10000, 50000, 100000, 250][i], 'chip-art'),
+        rows.push(h('li', { class: `person${i === me ? ' me' : ''}` }, faces[i] ? h('img', { class: 'face-dot', src: faces[i], alt: '' }) : use('chip-' + [500, 2500, 10000, 50000, 100000, 250][i], 'chip-art'),
           h('span', { class: 'pname' }, p.name), h('span', { class: 'pstate' }, p.host ? 'Host' : p.ready ? 'Ready' : 'Not ready'),
           onRemove && !p.host ? button('remove', 'Remove', () => onRemove(i, p.name)) : ''));
       } else if (i < lobby.max) {
@@ -131,7 +147,7 @@ function playerList(onRemove) {
     if (people && lobby.players.length > people) sound.play('ding'); // somebody came in
     people = lobby.players.length;
   };
-  return { el, draw };
+  return { el, draw, show };
 }
 
 export function hostScreen({ online, code, listed, onListed, room, options, onRoom, onOptions, onRemove, onBack, onStart, onInvite }) {
@@ -182,6 +198,7 @@ export function hostScreen({ online, code, listed, onListed, room, options, onRo
       this.busy = open > 0;
       this.refresh();
     },
+    faces: list.show,
     hosting(ok) { this.live = ok; this.refresh(); },
     canInvite() { if (invite) toggle(invite, 'gone', false); },
     refresh() {
@@ -195,7 +212,7 @@ export function hostScreen({ online, code, listed, onListed, room, options, onRo
   };
 }
 
-export function joinScreen({ online, onBack, onPick, onCode }) {
+export function joinScreen({ online, seat, onBack, onPick, onCode }) {
   const status = h('p', { class: 'searching live' }, 'Searching, refreshes every 2 seconds');
   const list = h('ul', { class: 'rooms' });
   const problem = h('div', { class: 'problem' });
@@ -235,10 +252,11 @@ export function joinScreen({ online, onBack, onPick, onCode }) {
         row.room = room;
         const full = room.players >= room.max;
         const other = !sameVersion(room); // a phone with an older or newer version of the app
+        const mine = Boolean(seat && seat(room)); // the game this player fell out of
         text(row.name, room.name);
         row.lock.style.display = room.locked ? '' : 'none';
-        text(row.info, other ? 'Needs the same app version' : room.playing ? 'Game in progress' : full ? 'Full' : `${room.players} of ${room.max} players`);
-        row.b.disabled = other || room.playing || full;
+        text(row.info, other ? 'Needs the same app version' : mine ? 'Your seat is still there' : room.playing ? 'Game in progress' : full ? 'Full' : `${room.players} of ${room.max} players`);
+        row.b.disabled = other || (!mine && (room.playing || full));
         row.b.setAttribute('aria-label', `${room.name}, ${row.info.textContent}${room.locked ? ', password required' : ''}`);
       });
     },
@@ -266,6 +284,7 @@ export function lobbyScreen({ onBack, onReady }) {
     felt: 'plain',
     back: onBack,
     rail: rail(button('plain', 'Leave room', onBack), ready),
+    faces: list.show,
     lobby(state, me) {
       text(title, state.name);
       const mine = state.players[me];
@@ -298,7 +317,7 @@ export function rulesBody() {
       h('p', {}, 'Your first two cards against the house\u2019s face-up card.'),
       table(MATCHES.map((x) => [x.name, odds(x.pays), chanceOf(x.once)]), ['', 'Pays', 'Comes up']),
       h('h3', {}, 'Tie'),
-      h('p', {}, `Your hand finishes level with the house: ${odds(TIE_PAYS)}, about 1 hand in 12. If you split, it rides on your first hand.`)),
+      h('p', {}, `Your hand finishes level with the house: ${odds(TIE_PAYS)}, about 1 hand in 12. Going over 21 loses it at once. If you split, it rides on your first hand.`)),
     h('section', {}, h('h3', {}, 'Payouts'),
       table([['Winning hand', '1 to 1', '0.4%'], ['Blackjack', '3 to 2', ''], ['Tie', `${TIE_PAYS} to 1`, '5.3%'], ['Match', 'see left', '4.1%'], ['7s', 'see below', '8.2%'], ['Insurance', '2 to 1', '7.4%']], ['Bet', 'Pays', 'House edge']),
       h('p', { class: 'small' }, 'House edge is what the house keeps from each bet on average, for a player who follows the strategy chart.')),

@@ -54,6 +54,68 @@ export class RealClock {
   }
 }
 
+/**
+ * A clock inside another one that can be stopped on its own. The host's table runs on it: while a
+ * phone gets its connection back the cards wait, but the search for that phone goes on.
+ */
+export class PausableClock {
+  constructor(base) {
+    this.base = base;
+    this.offset = 0; // total time spent stopped
+    this.reached = -Infinity; // never earlier than the last timer that went off, whatever the rounding does
+    this.stoppedAt = null;
+    this.timers = new Map();
+    this.nextId = 1;
+  }
+
+  get stopped() {
+    return this.stoppedAt !== null;
+  }
+
+  now() {
+    return Math.max(this.reached, (this.stopped ? this.stoppedAt : this.base.now()) - this.offset);
+  }
+
+  setTimeout(fn, ms) {
+    const id = this.nextId++;
+    const t = { fn, due: this.now() + Math.max(0, ms), handle: null };
+    this.timers.set(id, t);
+    if (!this.stopped) this._arm(id, t);
+    return id;
+  }
+
+  _arm(id, t) {
+    t.handle = this.base.setTimeout(() => {
+      this.timers.delete(id);
+      this.reached = Math.max(this.reached, t.due);
+      t.fn();
+    }, Math.max(0, t.due - this.now()));
+  }
+
+  clearTimeout(id) {
+    const t = this.timers.get(id);
+    if (!t) return;
+    if (t.handle !== null) this.base.clearTimeout(t.handle);
+    this.timers.delete(id);
+  }
+
+  stop() {
+    if (this.stopped) return;
+    this.stoppedAt = this.base.now();
+    for (const t of this.timers.values()) {
+      if (t.handle !== null) this.base.clearTimeout(t.handle);
+      t.handle = null;
+    }
+  }
+
+  go() {
+    if (!this.stopped) return;
+    this.offset += this.base.now() - this.stoppedAt;
+    this.stoppedAt = null;
+    for (const [id, t] of this.timers) this._arm(id, t);
+  }
+}
+
 /** Simulated time for tests: timers fire in order, as fast as the machine allows. */
 export class VirtualClock {
   constructor() {

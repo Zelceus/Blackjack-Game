@@ -150,13 +150,30 @@ test('a room kept out of the list is found by its code only', async () => {
   h.session.start();
   await w.run(2500);
   w.ether.offline(a.phone);
-  await w.run(25000);
+  assert.ok(await w.run(25000, () => h.gone.paused), 'the table waits');
+  assert.equal(h.view.seats[1].cpu, false);
+  await w.run(33000);
   assert.equal(h.view.seats[1].cpu, true);
   w.ether.onlineAgain(a.phone);
   a.fresh = true;
   await w.run(40000, () => a.state === 'playing' && !h.view.seats[1].cpu);
   assert.equal(a.state, 'playing');
   assert.equal(h.view.seats[1].name, 'Maria');
+  // Leaving on purpose, and going back later with nothing but the code and the note about the seat.
+  a.session.leave();
+  await w.run(3000);
+  assert.equal(h.view.seats[1].cpu, true);
+  const again = w.guest('Maria', null, { like: a });
+  again.look();
+  await w.run(5000);
+  again.phone.radio.seek(h.code);
+  assert.ok(await w.run(8000, () => again.rooms.length === 1));
+  again.join(again.rooms[0]);
+  assert.ok(await w.run(20000, () => again.state === 'playing'), again.state);
+  assert.equal(again.seat, 1);
+  await w.run(1500);
+  assert.equal(h.view.seats[1].cpu, false);
+  assert.deepEqual(h.gone, { paused: false, seats: [] });
 });
 
 test('relays that go down don\u2019t stop the game', async () => {
@@ -283,7 +300,7 @@ test('online chaos: networks, relays and people come and go for hours', { timeou
     for (const g of w.guests) g.fresh = true;
     await w.run(20000); // a phone that was just cut off needs a moment to notice
     await w.run(60000, () => w.guests.every((g) => !['reconnecting', 'connecting'].includes(g.state)));
-    await w.run(30000, () => h.view.phase === 'bet');
+    await w.run(120000, () => h.view.phase === 'bet' && !h.session.waiting);
     await w.run(5000);
     for (const g of w.guests) if (g.state === 'playing') { assert.equal(h.session.table.seats[g.seat].kind, 'human', `${g.name}, seed ${seed}`); assert.ok(Math.abs(g.view.n - h.view.n) <= 2); }
     assert.equal(h.session.table.seats.filter((s) => s.kind === 'human').length, 1 + w.guests.filter((g) => g.state === 'playing').length, `seed ${seed}`);

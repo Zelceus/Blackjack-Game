@@ -247,8 +247,9 @@ test('leaving the lobby frees the spot; leaving a game hands the seat to a CPU',
   b.session.leave();
   await w.run(3000);
   assert.equal(h.view.seats[1].cpu, true);
-  assert.notEqual(h.view.seats[1].name, 'Sam');
-  assert.ok(h.notices.some((n) => /Sam left\. .+ \(CPU\) takes over\./.test(n)));
+  assert.equal(h.view.seats[1].name, 'Sam', 'under the same name, because Sam may come back');
+  assert.ok(h.notices.includes('Sam left. A CPU plays for them.'));
+  assert.deepEqual(h.gone, { paused: false, seats: [{ seat: 1, left: -1 }] }, 'and nobody waits for someone who said goodbye');
   const r = h.view.round;
   while (h.view.round < r + 3) { taps(w); await w.run(300); }
   assert.equal(b.state, 'closed');
@@ -270,6 +271,8 @@ test('the host can remove a player, in the lobby or mid-game', async () => {
   await w.run(4000);
   assert.equal(b.info.why, 'kicked');
   assert.equal(h.view.seats[1].cpu, true);
+  assert.notEqual(h.view.seats[1].name, 'Sam', 'someone who was removed isn\u2019t expected back');
+  assert.deepEqual(h.gone, { paused: false, seats: [] });
   h.session.kick(0);
   assert.equal(h.session.players.length, 1, 'the host cannot remove themselves');
 });
@@ -286,12 +289,16 @@ test('a dropped player gets the same seat and money back', async () => {
   w.ether.outOfRangeUntil = w.clock.now() + 5000;
   w.ether.cut(link);
   await w.run(1200);
-  assert.equal(h.view.seats[1].cpu, true, 'a CPU minds the seat');
+  assert.equal(h.view.seats[1].cpu, false, 'the seat is still Maria\u2019s');
+  assert.equal(h.gone.paused, true, 'and the game waits for her');
   assert.ok(h.notices.some((n) => n.includes('Maria lost connection')));
   assert.equal(a.state, 'reconnecting');
+  const frozen = h.view.n;
   a.fresh = true;
-  assert.ok(await w.run(40000, () => a.state === 'playing'));
+  assert.ok(await w.run(29000, () => a.state === 'playing'));
+  assert.ok(h.view.n <= frozen + 1, 'nothing happened at the table without her');
   await w.run(1500);
+  assert.deepEqual(h.gone, { paused: false, seats: [] });
   assert.equal(h.view.seats[1].cpu, false);
   assert.equal(h.view.seats[1].name, 'Maria');
   assert.equal(a.seat, 1);
@@ -309,7 +316,7 @@ test('if the host disappears, players are told instead of waiting forever', asyn
   for (const l of [...w.ether.links]) w.ether.cut(l);
   await w.run(5000);
   assert.equal(a.state, 'reconnecting');
-  await w.run(60000);
+  await w.run(90000);
   assert.equal(a.state, 'closed');
   assert.equal(a.info.why, 'lost');
 });
@@ -374,8 +381,9 @@ test('a guest who was away for long gets the seat back, even from a host that ca
     for (let i = 0; i < 6; i++) { taps(w); await w.run(300); }
     b.status = [];
     a.sleep();
-    await w.run(25000 + w.random() * 60000);
+    await w.run(50000 + w.random() * 60000);
     assert.equal(h.view.seats[1].cpu, true, 'a CPU minds the seat');
+    assert.equal(h.view.seats[1].name, 'Maria');
     a.fresh = true;
     a.wake();
     assert.ok(await w.run(30000, () => a.state === 'playing' && !h.view.seats[1].cpu), `${hostPhone}, seed ${seed}: ${a.state}`);
@@ -522,7 +530,7 @@ test('chaos: drops, exits, kicks, rejoins and restarts for hours of play', async
     }
     rounds += h.view.round;
     await w.run(50000, () => w.guests.every((g) => g.state !== 'reconnecting' && g.state !== 'connecting'));
-    await w.run(20000, () => h.view.phase === 'bet');
+    await w.run(120000, () => h.view.phase === 'bet' && !h.session.waiting);
     await w.run(5000); // the five CPUs are done betting by then
     // Everyone still connected agrees with the host about who sits where.
     for (const g of w.guests) {

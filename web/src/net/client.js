@@ -1,5 +1,7 @@
+import { RULES } from '../core/rules.js';
 import { cleanPlayerName } from './host.js';
 import { decodeAdvert, PROTOCOL } from './advert.js';
+import { IconBook, IconSwap, isIconId } from './icons.js';
 import { Link } from './radio.js';
 import { sha256Hex } from './sha256.js';
 
@@ -9,7 +11,7 @@ const CONNECT_WITHIN = 25000;
 const JOIN_WITHIN = 45000;
 const ANSWER_WITHIN = 12000;
 const GREET_EVERY = 2500;
-const REJOIN_WITHIN = 45000;
+const REJOIN_WITHIN = 75000; // the table waits for the first thirty seconds of it, see HOLD in host.js
 const QUIET_AFTER = 9000;
 const GONE_AFTER = 16000;
 const AWAKE_WITHIN = 6000;
@@ -76,20 +78,28 @@ export class RoomFinder {
 /**
  * A phone that joined someone else's room.
  *
- * `ui` callbacks: status(state, info), lobby(state, me), started(seat, options), view(view), notice(text), quiet(bool)
+ * `ui` callbacks: status(state, info), lobby(state, me), started(seat, options), view(view), notice(text, shown), quiet(bool),
+ * and optionally away(state) and faces(ids), as in HostSession.
  * States: connecting, password, lobby, playing, reconnecting, closed
+ *
+ * With the `token` of an earlier visit the host gives the player their old seat back.
  */
 export class ClientSession {
-  constructor({ radio, clock, name, room, ui }) {
+  constructor({ radio, clock, name, icon = '', icons = new IconBook(), room, token = null, ui }) {
     this.radio = radio;
     this.clock = clock;
     this.name = cleanPlayerName(name);
+    this.icon = icon;
+    this.icons = icons;
+    this.swap = null; // passes pictures to and from the host
+    this.faces = [];
+    this.waits = false; // whether this host stops the game for someone who drops out (since version 1.5)
     this.room = room;
     this.ui = ui;
     this.state = 'connecting';
     this.link = null;
     this.address = null;
-    this.token = null;
+    this.token = token;
     this.password = null;
     this.nonce = null;
     this.seat = -1;
@@ -155,7 +165,7 @@ export class ClientSession {
 
   _up(e) {
     if (this.state === 'closed' || e.id !== this.address || e.k !== this.attempt) return;
-    if (this.link) this.link.close();
+    this._unlink();
     this.link = new Link({
       radio: this.radio,
       clock: this.clock,
@@ -164,12 +174,19 @@ export class ClientSession {
       onMessage: (m) => this._message(m),
       onBroken: () => this._giveUp('broken'),
     });
-    const hello = { t: 'hi', v: PROTOCOL, n: this.name };
+    this.swap = new IconSwap({ book: this.icons, clock: this.clock, link: this.link, onIcon: () => { if (this.ui.faces) this.ui.faces(this.faces); } });
+    const hello = { t: 'hi', v: PROTOCOL, n: this.name, f: this.icon };
     if (this.token) hello.k = this.token;
     this.welcomed = false;
     this._greet(this.link, hello);
     this._expect(ANSWER_WITHIN, () => this._giveUp('timeout'));
     this._startWatch();
+  }
+
+  _unlink() {
+    if (this.link) this.link.close();
+    if (this.swap) this.swap.stop();
+    this.link = this.swap = null;
   }
 
   /** Say hello until the host replies. It ignores repeats, so one too many does no harm. */
@@ -239,6 +256,7 @@ export class ClientSession {
         break;
       case 'ok':
         this.token = m.k;
+        this.waits = m.f === 1;
         this.joined = true;
         this._clearWait();
         break;
@@ -259,7 +277,22 @@ export class ClientSession {
         if (this.state === 'playing') this.ui.view(m.view);
         break;
       case 'note':
-        this.ui.notice(String(m.x));
+        this.ui.notice(String(m.x), m.w === 1);
+        break;
+      case 'away':
+        if (this.state === 'playing' && Array.isArray(m.l) && this.ui.away) {
+          this.ui.away({ paused: m.p === 1, seats: m.l.filter((x) => Array.isArray(x)).map(([seat, left]) => ({ seat: Number(seat), left: Number(left) })) });
+        }
+        break;
+      case 'faces':
+        if (!Array.isArray(m.l)) break;
+        this.faces = m.l.slice(0, RULES.seats).map((id) => (isIconId(id) ? id : ''));
+        for (const id of this.faces) if (id) this.swap.want(id);
+        if (this.ui.faces) this.ui.faces(this.faces);
+        break;
+      case 'want':
+      case 'pic':
+        this.swap.message(m);
         break;
       case 'ping':
         this.link.send({ t: 'pong' }, 'pong');
@@ -298,8 +331,7 @@ export class ClientSession {
   _lost(why) {
     if (this.state === 'closed') return;
     this._clearWait();
-    if (this.link) this.link.close();
-    this.link = null;
+    this._unlink();
     if (!this.joined) {
       // A host's Bluetooth address can change between being listed and being tapped (another player
       // joining is enough), so look the room up again before giving up.
@@ -352,8 +384,7 @@ export class ClientSession {
     if (this.watch !== null) this.clock.clearTimeout(this.watch);
     for (const t of this.timers) this.clock.clearTimeout(t);
     if (this.finder) this.finder.stop();
-    if (this.link) this.link.close();
-    this.link = null;
+    this._unlink();
     for (const off of this.off) off();
     if (this.address) this.radio.command({ c: 'drop', id: this.address });
     this._set('closed', { why });
@@ -361,6 +392,12 @@ export class ClientSession {
 
   setReady(ready) {
     if (this.state === 'lobby') this.link.send({ t: 'rd', r: ready ? 1 : 0 }, 'ready');
+  }
+
+  /** The player picked another icon. */
+  setIcon(id) {
+    this.icon = id;
+    if (this.waits && this.link && ['lobby', 'playing'].includes(this.state)) this.link.send({ t: 'me', f: id }, 'me');
   }
 
   // Taps at the table go to the host. A repeated tap replaces one that hasn't gone out yet, so
@@ -391,6 +428,7 @@ export class ClientSession {
     link.send({ t: 'bye' });
     // Stop listening now, but let the goodbye go out before hanging up.
     this.state = 'closed';
+    if (this.swap) this.swap.stop();
     this._clearWait();
     if (this.watch !== null) this.clock.clearTimeout(this.watch);
     const until = this.clock.now() + 1500;

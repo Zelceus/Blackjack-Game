@@ -3,8 +3,9 @@ import { RealClock } from './core/clock.js';
 import { RULES } from './core/rules.js';
 import { DEFAULT_OPTIONS, Table } from './core/table.js';
 import { ClientSession, RoomFinder } from './net/client.js';
-import { HostSession, cleanPlayerName, cleanRoomName } from './net/host.js';
+import { HOLD, HostSession, cleanPlayerName, cleanRoomName } from './net/host.js';
 import { sameVersion } from './net/advert.js';
+import { IconBook } from './net/icons.js';
 import { Native } from './native.js';
 import { OnlineRadio, spokenCode } from './net/online.js';
 import { canInvite, copyText, inviteLink, invitedTo } from './net/site.js';
@@ -12,6 +13,7 @@ import { installArt } from './ui/art.js';
 import { Dialogs, Toasts } from './ui/dialogs.js';
 import { button, h, toggle, use } from './ui/dom.js';
 import { drawFelt } from './ui/felt.js';
+import { iconPicker } from './ui/icon.js';
 import { computeLayout } from './ui/layout.js';
 import { connectScreen, homeScreen, hostScreen, joinScreen, lobbyScreen, multiScreen, rulesBody, soloScreen, styleButton, stylePicker } from './ui/screens.js';
 import { slider } from './ui/options.js';
@@ -23,6 +25,9 @@ const STORE = 'blazin-blackjack';
 
 /** In a solo game the person sits near the middle, with CPUs on both sides. */
 const SOLO_SEAT = 2;
+
+/** For how long to offer the way back to a game someone left or fell out of. */
+const SEAT_KEPT = 3 * 3600 * 1000;
 
 const BLUETOOTH = {
   off: ['Bluetooth is off', 'Turn it on to play with phones nearby.', 'Turn on Bluetooth'],
@@ -55,6 +60,9 @@ const GOODBYE_ONLINE = {
   lost: ['Connection lost', 'The host went offline, or your internet connection dropped for too long.'],
 };
 
+/** For a player who had a seat, and finds it gone. */
+const SEAT_GONE = ['Your seat is gone', 'The host has started another game since. Ask them to go back to the lobby so you can join.'];
+
 class App {
   constructor() {
     this.root = document.getElementById('app');
@@ -76,6 +84,9 @@ class App {
     sound.set(this.saved.sound);
     this.skins = skins;
     skins.use(this.saved.style);
+    this.icons = new IconBook(); // pictures of the player icons, by id
+    this.icon = this.saved.icon ? this.icons.add(this.saved.icon) : '';
+    this.faces = []; // the pictures at the current table, by seat
     this.screen = null;
     this.session = null; // the host or client session, if there is one
     this.solo = null; // { table, clock }
@@ -97,7 +108,7 @@ class App {
     if (this.native.available) sound.wake();
     this.home();
     this.native.post({ c: 'hello' });
-    this._invited();
+    if (!this._invited()) this._offerSeat();
   }
 
   // ---------------------------------------------------------------- saved choices
@@ -122,6 +133,8 @@ class App {
       six: true,
       sound: { music: volume('music'), effects: volume('effects'), muted: Boolean(s.sound && s.sound.muted) },
       style: String(s.style || 'classic'), // of the cards, and only on this phone
+      icon: typeof s.icon === 'string' ? s.icon : '', // the player's picture, as a small JPEG
+      seat: s.seat && typeof s.seat.token === 'string' ? s.seat : null, // the last shared game, see _keepSeat()
     };
   }
 
@@ -185,6 +198,30 @@ class App {
     this.dialogs.open({ title: 'Card style', body, aside: about, wide: true, onDismiss: () => {}, actions: [{ label: 'Done', look: 'main' }] });
   }
 
+  // ---------------------------------------------------------------- the player's icon
+
+  playerIcon() {
+    const { el, finish } = iconPicker({ url: this.icons.url(this.icon), onSave: (data) => this._setIcon(data) });
+    this.dialogs.open({ title: 'Player icon', body: el, onDismiss: () => {}, actions: [{ label: 'Done', run: finish }] });
+  }
+
+  _setIcon(data) {
+    this.icon = data ? this.icons.add(data) : '';
+    this.saved.icon = this.icon ? data : '';
+    this._save();
+    if (this.session) this.session.setIcon(this.icon);
+    if (this.solo) this._facesFor(Array.from({ length: RULES.seats }, (_, i) => (i === SOLO_SEAT ? this.icon : '')));
+    if (this.screen.icon) this.screen.icon(this.icons.url(this.icon));
+  }
+
+  /** Show whose icon is whose: `ids` in the order of the seats, or of the list in the lobby. */
+  _facesFor(ids) {
+    if (this.icon && !this.icons.has(this.icon)) this.icons.add(this.saved.icon); // the book only holds so many
+    this.faces = ids.map((id) => (id ? this.icons.url(id) : null));
+    if (this.screen instanceof TableScreen) this.screen.showFaces(this.faces);
+    else if (this.screen.faces) this.screen.faces(this.faces);
+  }
+
   // ---------------------------------------------------------------- frame
 
   show(screen) {
@@ -196,7 +233,7 @@ class App {
     this.railHolder.replaceChildren(...(screen.rail ? [screen.rail] : []));
     // The sound and the card styles are within reach on every screen; at the table they are in its menu.
     const middle = screen.rail && !(screen instanceof TableScreen) && screen.felt !== 'home' && screen.rail.querySelector('.centre');
-    if (middle) middle.replaceChildren(button('plain', 'Sound', () => this.soundMenu()), button('plain', 'Card styles', () => this.styles()));
+    if (middle) middle.replaceChildren(button('plain', 'Sound', () => this.soundMenu()), button('plain', 'Card styles', () => this.styles()), button('plain', 'Player icon', () => this.playerIcon()));
     this.feltKey = '';
     this.fit();
   }
@@ -265,7 +302,13 @@ class App {
   _visible(on) {
     // A game nobody else is waiting on simply stops while the app is out of sight.
     sound.sleep(!on);
-    if (this.solo) { if (on) this.solo.clock.unfreeze(); else this.solo.clock.freeze(); }
+    if (this.solo) {
+      if (!on) this.solo.clock.freeze();
+      else if (this.solo.clock.frozenAt !== null) {
+        this.solo.clock.unfreeze();
+        this.solo.table.refresh(); // so the clock on the screen starts from where it stopped
+      }
+    }
     // iPhones stop announcing a room while the app is hidden, so announce it again on the way back.
     if (on && this.session instanceof HostSession) this.session.announceAgain();
     if (on) this.internet.wake();
@@ -273,7 +316,7 @@ class App {
     if (on && this.session instanceof ClientSession) this.session.wake();
     if (this.session instanceof HostSession && this.session.phase === 'playing') {
       if (on) this.sessionClock.unfreeze();
-      else if (this.session.others === 0) this.sessionClock.freeze();
+      else if (this.session.others === 0 && !this.session.waiting) this.sessionClock.freeze();
     }
     if (on) this.fit();
   }
@@ -301,7 +344,7 @@ class App {
   home() {
     if (this.unprepare) this.unprepare();
     this.awake(false);
-    this.show(homeScreen({ onSolo: () => this.soloSetup(), onMulti: () => this.multi(), onRules: () => this.rules(), onSound: () => this.soundMenu(), onStyles: () => this.styles() }));
+    this.show(homeScreen({ onSolo: () => this.soloSetup(), onMulti: () => this.multi(), onRules: () => this.rules(), onSound: () => this.soundMenu(), onStyles: () => this.styles(), onIcon: () => this.playerIcon() }));
   }
 
   rules() {
@@ -321,6 +364,9 @@ class App {
     this.show(multiScreen({
       name: this.saved.name,
       onName: (n) => { this.saved.name = n; this._save(); },
+      icon: this.icons.url(this.icon),
+      onIcon: () => this.playerIcon(),
+      seat: this._comeback(),
       onBack: () => this.home(),
       onBluetooth: () => this.connect(false),
       onOnline: () => this.connect(true),
@@ -331,7 +377,7 @@ class App {
   connect(online) {
     if (this.unprepare) this.unprepare();
     this.online = online;
-    this.show(connectScreen({ online, onBack: () => this.multi(), onHost: () => this.host(), onJoin: () => this.join() }));
+    this.show(connectScreen({ online, seat: this._comeback(online), onBack: () => this.multi(), onHost: () => this.host(), onJoin: () => this.join() }));
   }
 
   /** What carries multiplayer at the moment: this phone's Bluetooth, or the internet. */
@@ -347,6 +393,7 @@ class App {
     screen.onNotice = (t) => this.toasts.say(t);
     this.toasts.clear();
     this.show(screen);
+    screen.showFaces(this.faces);
     this.awake(true);
     sound.startMusic(fresh);
     return screen;
@@ -369,6 +416,8 @@ class App {
     const table = new Table({ seats, options, clock, onChange: (t) => { if (this.solo && this.solo.table === t) this._update(t.view()); } });
     this.solo = { table, clock };
     const seat = SOLO_SEAT;
+    this.faces = [];
+    this.faces[seat] = this.icons.url(this.icon);
     this._openTable({
       placeBets: (b) => table.placeBets(seat, b),
       ready: (b) => table.ready(seat, b),
@@ -400,10 +449,17 @@ class App {
       title: 'Menu',
       onDismiss: () => {},
       body: h('div', { class: 'menu-cols' },
-        h('div', {}, this._volume(), styleButton(go(() => this.styles()))),
+        h('div', {}, this._volume(), styleButton(go(() => this.styles())), this._iconButton(go(() => this.playerIcon()))),
         h('div', {}, actions.map((a) => button(`act ${a.look || ''}`, a.label, go(a.run))))),
     });
     d.box.classList.add('table-menu');
+  }
+
+  _iconButton(onTap) {
+    const b = button('act icon-now', null, onTap);
+    const url = this.icons.url(this.icon);
+    b.append(url ? h('img', { src: url, alt: '' }) : use('i-person'), 'Player icon');
+    return b;
   }
 
   leaveSolo() {
@@ -493,6 +549,8 @@ class App {
         radio: this.radio,
         clock,
         name: this.saved.name,
+        icon: this.icon,
+        icons: this.icons,
         room,
         options: this.saved.host,
         ui: {
@@ -501,9 +559,11 @@ class App {
             if (this.screen !== screen) { this.show(screen); this.awake(true); }
             screen.lobby(state);
           },
-          started: (seat, options) => this._openTable(session, seat, options),
+          started: (seat, options) => { this._openTable(session, seat, options).onHold = () => session.stopWaiting(); },
           view: (v) => { if (this.session === session) this._update(v); },
-          notice: (t) => this.toasts.say(t),
+          notice: (t, shown) => { if (!shown) this.toasts.say(t); },
+          away: (state) => { if (this.session === session) this._away(state); },
+          faces: (ids) => { if (!this.session || this.session === session) this._facesFor(ids); },
           hosting: (ok) => screen.hosting(ok),
         },
       });
@@ -522,9 +582,9 @@ class App {
   /** The page was opened from an invite link: straight to that room, once they've said who they are. */
   _invited() {
     const code = invitedTo(location.hash);
-    if (!code) return;
+    if (!code) return false;
     history.replaceState(null, '', location.pathname + location.search); // so a refresh doesn't ask again
-    if (this.session || this.solo) { this.toasts.say(`Leave this game first, then join room ${spokenCode(code)}.`); return; }
+    if (this.session || this.solo) { this.toasts.say(`Leave this game first, then join room ${spokenCode(code)}.`); return true; }
     const name = h('input', { type: 'text', maxLength: 12, value: this.saved.name, placeholder: 'Your name', autocomplete: 'off', spellcheck: false, enterkeyhint: 'go', 'aria-label': 'Your name' });
     const go = () => {
       dialog.close();
@@ -539,15 +599,70 @@ class App {
       body: h('div', { class: 'veri' }, name, button('act main', 'Join', go), button('act', 'Not now', () => dialog.dismiss())),
       onDismiss: () => {},
     });
+    return true;
   }
 
-  /** The list of rooms; with a `code`, on to that room as soon as it answers. */
-  async join(code) {
+  // ---------------------------------------------------------------- back to a game after leaving it
+
+  /** Remember the way back to this game. The host knows the player by the token. */
+  _keepSeat(session, online) {
+    const { room, token } = session;
+    this.saved.seat = { online, id: room.id, code: online ? room.address : null, name: room.name, token, at: Date.now() };
+    this._save();
+  }
+
+  _dropSeat() {
+    this.saved.seat = null;
+    this._save();
+  }
+
+  /** The seat to go back to, if there is one that may still be there. */
+  _seat() {
+    const { seat } = this.saved;
+    return seat && !this.session && Date.now() - seat.at < SEAT_KEPT ? seat : null;
+  }
+
+  /** The same for the menus, or only for one kind of multiplayer. */
+  _comeback(online) {
+    const seat = this._seat();
+    if (!seat || (online !== undefined && seat.online !== online)) return null;
+    return { name: seat.name, onBack: () => this.rejoin(), onForget: () => this._dropSeat() };
+  }
+
+  /** The app was closed, or crashed, in the middle of a shared game. Asked once; the menus keep offering it. */
+  _offerSeat() {
+    const seat = this._seat();
+    if (!seat || seat.asked) return;
+    seat.asked = true;
+    this._save();
+    this.dialogs.open({
+      title: 'Go back to your game?',
+      body: `You were playing at \u201c${seat.name}\u201d. A CPU is keeping your seat.`,
+      onDismiss: () => {},
+      actions: [{ label: 'Not now' }, { label: 'Go back', look: 'main', run: () => this.rejoin() }],
+    });
+  }
+
+  rejoin() {
+    const seat = this._seat();
+    if (!seat) return;
+    this.online = seat.online;
+    this.join(null, seat);
+  }
+
+  /** Who is missing from the table, and whether the game waits for them. */
+  _away(state) {
+    if (this.screen instanceof TableScreen) this.screen.away(state);
+  }
+
+  /** The list of rooms; with a `code`, or a `seat` in a game, on to that room as soon as it answers. */
+  async join(code, seat) {
     const finderClock = new RealClock();
     let finder = null;
     const { online } = this;
     const screen = joinScreen({
       online,
+      seat: (room) => { const kept = this._seat(); return kept && kept.online === online && this._isAt(room, kept); },
       onBack: () => this.connect(online),
       onPick: (room) => this._joinRoom(room, finder),
       onCode: (code) => this._joinCode(code, () => finder, screen),
@@ -561,30 +676,74 @@ class App {
       finder = new RoomFinder({ radio: this.radio, clock: finderClock, onList: (rooms) => { screen.found = rooms; screen.rooms(rooms); if (screen.onFound) screen.onFound(rooms); } });
       finder.start();
       if (code) this._joinCode(code, () => finder, screen);
+      else if (seat) this._findSeat(seat, () => finder, screen);
     });
+  }
+
+  /** Is this the room with that seat in it? */
+  _isAt(room, seat) {
+    return seat.online ? room.address === seat.code : room.id === seat.id;
   }
 
   /** Someone typed a room code: wait for that room to answer, then join it like any other. */
   _joinCode(code, finder, screen) {
+    this.internet.seek(code);
+    this._await({
+      screen,
+      finder,
+      title: `Looking for room ${spokenCode(code)}`,
+      words: 'This takes a few seconds.',
+      match: (r) => r.address === code,
+      within: 12000,
+      onFound: (room) => {
+        const kept = this._seat();
+        if (!sameVersion(room)) this._say(GOODBYE.version);
+        else if (kept && kept.online && this._isAt(room, kept)) this._joinRoom(room, finder());
+        else if (room.playing) this._say(GOODBYE.playing);
+        else if (room.players >= room.max) this._say(GOODBYE.full);
+        else this._joinRoom(room, finder());
+      },
+      onNothing: () => this._say(['No room with that code', `Nothing answered to ${spokenCode(code)}. Check the code, and that the host still has the room open.`]),
+    });
+  }
+
+  /** Look for the game with this player's seat, and sit back down. */
+  _findSeat(seat, finder, screen) {
+    if (seat.online) this.internet.seek(seat.code);
+    this._await({
+      screen,
+      finder,
+      title: `Going back to ${seat.name}`,
+      words: seat.online ? 'Looking for the game\u2026' : 'Looking for the host\u2019s phone\u2026',
+      match: (r) => this._isAt(r, seat),
+      within: 25000,
+      onFound: (room) => { if (sameVersion(room)) this._joinRoom(room, finder()); else this._say(GOODBYE.version); },
+      onNothing: () => this.dialogs.open({
+        title: `Couldn\u2019t find ${seat.name}`,
+        body: seat.online ? 'The host may have closed the room, or lost their internet connection.' : 'The host may have closed the room, or the phones are too far apart.',
+        onDismiss: () => {},
+        actions: [{ label: 'Give up my seat', run: () => { this._dropSeat(); } }, { label: 'Try again', look: 'main', run: () => this.rejoin() }],
+      }),
+    });
+  }
+
+  /** Wait for one particular room to show up in the list. */
+  _await({ screen, finder, title, words, match, within, onFound, onNothing }) {
     const done = () => { screen.onFound = null; clearTimeout(timer); };
     const look = (rooms) => {
-      const room = rooms.find((r) => r.address === code);
+      const room = rooms.find(match);
       if (!room || !finder()) return;
       done();
       dialog.close();
-      if (!sameVersion(room)) this._say(GOODBYE.version);
-      else if (room.playing) this._say(GOODBYE.playing);
-      else if (room.players >= room.max) this._say(GOODBYE.full);
-      else this._joinRoom(room, finder());
+      onFound(room);
     };
     const timer = setTimeout(() => {
       if (this.dialogs.current !== dialog) return;
       done();
-      this._say(['No room with that code', `Nothing answered to ${spokenCode(code)}. Check the code, and that the host still has the room open.`]);
-    }, 12000);
-    const dialog = this.dialogs.open({ title: `Looking for room ${spokenCode(code)}`, body: 'This takes a few seconds.', actions: [{ label: 'Cancel', run: done }], onDismiss: done });
+      onNothing();
+    }, within);
+    const dialog = this.dialogs.open({ title, body: words, actions: [{ label: 'Cancel', run: done }], onDismiss: done });
     screen.onFound = look;
-    this.internet.seek(code);
     look(screen.found || []);
   }
 
@@ -637,35 +796,52 @@ class App {
     };
 
     const { online } = this;
+    const kept = this._seat();
+    const mine = kept && kept.online === online && this._isAt(room, kept) ? kept : null; // coming back to a game
     const session = new ClientSession({
       radio: this.radio,
       clock,
       name: this.saved.name,
+      icon: this.icon,
+      icons: this.icons,
       room,
+      token: mine ? mine.token : null,
       ui: {
         status: (state, info) => {
           if (this.session !== session) return;
-          if (state === 'connecting') this.dialogs.open({ title: `Joining ${room.name}`, body: online ? 'Connecting\u2026' : 'Connecting over Bluetooth\u2026', actions: [{ label: 'Cancel', run: cancel }], onDismiss: cancel });
+          if (state === 'connecting') this.dialogs.open({ title: mine ? `Going back to ${room.name}` : `Joining ${room.name}`, body: online ? 'Connecting\u2026' : 'Connecting over Bluetooth\u2026', actions: [{ label: 'Cancel', run: cancel }], onDismiss: cancel });
           else if (state === 'password') askPassword(info);
-          else if (state === 'reconnecting') {
-            this.dialogs.open({ title: 'Connection lost', body: session.inGame ? 'Getting you back to your seat. A CPU is playing your hand until then.' : 'Getting you back into the room.', actions: [{ label: 'Leave the room', look: 'stop', run: () => this.leaveSession() }] });
+          else if (state === 'reconnecting' && session.inGame && this.screen instanceof TableScreen) {
+            // The table stays in sight, with a light on this player's own seat.
+            this.dialogs.close();
+            this.screen.away({ paused: true, seats: [{ seat: session.seat, left: session.waits ? HOLD : 0 }] });
+          } else if (state === 'reconnecting') {
+            this.dialogs.open({ title: 'Connection lost', body: 'Getting you back into the room.', actions: [{ label: 'Leave the room', look: 'stop', run: () => this.leaveSession() }] });
           } else if (state === 'lobby' || state === 'playing') this.dialogs.close();
           else if (state === 'closed') this._sessionOver(session, info.why);
         },
         lobby: (state, me) => {
           if (this.session !== session) return;
           started = false;
+          if (this.saved.seat) this._dropSeat(); // that game has ended
           if (!lobby) lobby = lobbyScreen({ onBack: () => this.leaveSession(), onReady: (r) => session.setReady(r) });
           if (this.screen !== lobby) { this.show(lobby); this.awake(true); }
           lobby.lobby(state, me);
         },
         started: (seat, options) => {
           if (this.session !== session) return;
-          this._openTable(session, seat, options, !started);
+          this._openTable(session, seat, options, !started && !mine).onLeave = () => this.leaveSession();
           started = true;
+          this._keepSeat(session, online);
         },
-        view: (v) => { if (this.session === session) this._update(v); },
-        notice: (t) => this.toasts.say(t),
+        view: (v) => {
+          if (this.session !== session) return;
+          this._update(v);
+          if (this.saved.seat && Date.now() - this.saved.seat.at > 60000) this._keepSeat(session, online); // still here
+        },
+        notice: (t, shown) => { if (!shown) this.toasts.say(t); },
+        away: (state) => { if (this.session === session) this._away(state); },
+        faces: (ids) => { if (this.session === session) this._facesFor(ids); },
         quiet: (q) => { if (q) this.toasts.say('Waiting for the host\u2019s phone\u2026'); },
       },
     });
@@ -678,17 +854,36 @@ class App {
     this.session = null;
     this.settling = session.leave();
     if (why === 'left') return;
+    if (['closed', 'kicked', 'playing', 'full', 'version', 'tries'].includes(why)) {
+      const had = session.token !== null && !session.joined; // came for the old seat, and was turned away
+      this._dropSeat();
+      if (had && why === 'playing') {
+        this.join();
+        this._say(SEAT_GONE);
+        return;
+      }
+    }
     const words = (this.online && GOODBYE_ONLINE[why]) || GOODBYE[why] || (this.online ? GOODBYE_ONLINE.lost : GOODBYE.lost);
     const wasAtTable = this.screen instanceof TableScreen || this.screen.lobby;
     if (wasAtTable) this.home();
     else this.join();
-    this._say(words);
+    if (this._seat() && (wasAtTable || session.inGame)) {
+      this.dialogs.open({
+        title: words[0],
+        body: `${words[1]} Your seat is kept for as long as the game goes on.`,
+        onDismiss: () => {},
+        actions: [{ label: 'Not now' }, { label: 'Try to get back', look: 'main', run: () => this.rejoin() }],
+      });
+    } else this._say(words);
   }
 
   /** Leave whatever room we are in; `next` says where to go (back to Host and Join by default). */
   leaveSession(next) {
     const { session } = this;
     this.session = null;
+    this.faces = [];
+    // Hosts with a version before 1.5 don't keep a seat for someone who left on purpose.
+    if (session instanceof ClientSession && !session.waits && this.saved.seat) this._dropSeat();
     if (session) this.settling = session.leave();
     this.dialogs.close();
     if (next) next();

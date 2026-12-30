@@ -109,6 +109,24 @@ export function planHouse(count) {
   return { cards, side: spread / 2 + CARD_W / 2 + 6 };
 }
 
+/** The little lit mirror in the felt, under the house's face-up card, where it looks for a blackjack. */
+export const MIRROR = { x: CARD_W / 2 + 2, w: 42, h: 54 };
+
+/**
+ * Where the house's two cards are while it takes that look: 1 the face-up card has slid over the other
+ * one, 2 the pair lies with its edge on the mirror, 3 a corner is lifted to see.
+ */
+export function planPeek(step) {
+  const x = step === 1 ? -(CARD_W / 2 + 2) : -9;
+  const rot = step === 3 ? -3.5 : 0;
+  return { cards: [{ x, y: 0, scale: 1, rot }, { x: x + 3, y: 2.2, scale: 1, rot }], side: CARD_W + 8 };
+}
+
+/** A blackjack for the house: both cards tossed onto the felt, any old way. */
+export function planThrown() {
+  return { cards: [{ x: -22, y: 4.5, scale: 1, rot: -17 }, { x: 25, y: -1, scale: 1, rot: 12 }], side: CARD_W + 11 };
+}
+
 // ---------------------------------------------------------------- up close
 
 // On your own turn the house's hand, your hand and your betting circles come to the front of the

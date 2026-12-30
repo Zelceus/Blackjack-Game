@@ -207,6 +207,54 @@ test('Match and Tie side bets', async () => {
   assert.equal(r.seat.tieNet, -100);
 });
 
+test('going over 21 loses the Tie bet at once, and only once', async () => {
+  let r = await solo('10s 10h 6d 6c 9s', { bets: { bet: 1000, tie: 500 }, moves: ['hit'] });
+  const bust = r.log.find((v) => v.seats[0].hands.length && v.seats[0].hands[0].outcome === 'bust');
+  assert.equal(bust.phase, 'play');
+  assert.equal(bust.seats[0].tieNet, -500, 'taken together with the bust, not at the end of the round');
+  assert.equal(r.seat.net, -1500);
+  assert.equal(r.seat.cash, 48500);
+  // Doubling into a bust is no different.
+  r = await solo('10s 10h 2d 6c 10d', { bets: { bet: 1000, tie: 500 }, moves: ['double'] });
+  assert.equal(r.log.find((v) => v.seats[0].tieNet !== null).phase, 'play');
+  assert.equal(r.seat.net, -2500);
+  // It rides on the first hand of a split: a bust there takes it, a bust on the second doesn't.
+  r = await solo('8s 10h 8d 8c 10c 10d 10s', { bets: { bet: 1000, tie: 500 }, moves: ['split', 'hit', 'stand'] });
+  assert.deepEqual(r.seat.hands.map((h) => h.outcome), ['bust', 'push']);
+  assert.equal(r.log.find((v) => v.seats[0].tieNet !== null).phase, 'play');
+  assert.equal(r.seat.net, -1500);
+  r = await solo('8s 10h 8d 8c 10c 10d 10s', { bets: { bet: 1000, tie: 500 }, moves: ['split', 'stand', 'hit'] });
+  assert.deepEqual(r.seat.hands.map((h) => h.outcome), ['push', 'bust']);
+  assert.equal(r.log.find((v) => v.seats[0].tieNet !== null).phase, 'result');
+  assert.equal(r.seat.tieNet, 5000);
+  assert.equal(r.seat.net, 5000 - 1000);
+});
+
+test('every payout, from the smallest chip up, arrives to the cent', async () => {
+  // [cards, moves, options, what the bets win on top of the stake, as a multiple of each]
+  const match = [['8s 10h 3d 8d', 4], ['8s 10h 8h 8d', 8], ['8d 10h 3c 8d', 11], ['8d 10h 8s 8d', 15], ['8d 10h 8d 8d', 22], ['9d 10h 3d 8d', -1]];
+  for (const bet of [100, 250, 500, 2500, 100000]) {
+    for (const [deal, pays] of match) {
+      const r = await solo(deal, { bets: { bet: 100, match: bet }, moves: ['stand'] }, { infinite: true });
+      assert.equal(r.seat.matchNet, pays * bet, `Match, ${deal}`);
+    }
+    const tie = await solo('10d 10h 8d 8s', { bets: { bet: 100, tie: bet }, moves: ['stand'] }, { infinite: true });
+    assert.equal(tie.seat.tieNet, 10 * bet);
+    const natural = await solo('As 10h Kd 8s', { bets: { bet } }, { startBank: 500000 });
+    assert.equal(natural.seat.net, bet * 1.5, 'blackjack pays 3 to 2');
+    assert.equal(natural.seat.cash, 500000 + bet * 1.5);
+    const insured = await solo('10s Kh 9d As', { bets: { bet }, insure: true }, { startBank: 500000 });
+    assert.equal(insured.seat.insuranceNet, bet, 'insurance pays 2 to 1 on half the bet');
+    assert.equal(insured.seat.cash, 500000, 'and so makes up for the lost hand');
+    const wasted = await solo('10s 9h 10d As', { bets: { bet }, insure: true, moves: ['stand'] }, { startBank: 500000 });
+    assert.equal(wasted.seat.insuranceNet, -bet / 2);
+    const doubled = await solo('6s 10h 5d 8s 9c', { bets: { bet }, moves: ['double'] }, { startBank: 500000 });
+    assert.equal(doubled.seat.net, bet * 2);
+    const level = await solo('10s 10h 8d 8s', { bets: { bet }, moves: ['stand'] }, { startBank: 500000 });
+    assert.equal(level.seat.cash, 500000, 'a push gives the bet back');
+  }
+});
+
 test('the 7s side bet is paid on the first two cards and the house\u2019s face-up card, right after the deal', async () => {
   const cases = [
     ['8s 10h 4d 7s', -500, 'no 7 of your own'],
