@@ -5,6 +5,10 @@ export const CHIPS = [100, 250, 500, 2500, 10000, 50000, 100000];
 
 export const RULES = Object.freeze({
   decks: 6,
+  cards: 312, // six decks, and no more until the house shuffles
+  cutCard: 78, // the shoe is shuffled once this many cards are left
+  cutFrom: 10, // a cut has to leave a tenth of the pile, or more, on either side
+  cutTo: 90,
   seats: 6,
   maxHands: 4, // a pair can be split until the seat holds four hands
   minBet: 100,

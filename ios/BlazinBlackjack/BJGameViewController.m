@@ -19,6 +19,8 @@
     _radio.out = self;
 
     WKWebViewConfiguration *configuration = [WKWebViewConfiguration new];
+    // So sound can come back by itself after a look at another app.
+    configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
     [configuration.userContentController addScriptMessageHandler:self name:@"blackjack"];
     _web = [[WKWebView alloc] initWithFrame:self.view.bounds configuration:configuration];
     _web.navigationDelegate = self;

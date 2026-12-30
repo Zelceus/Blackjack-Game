@@ -41,27 +41,20 @@ export function secureRandomInt(n) {
   return buf[0] % n;
 }
 
-/** A multi-deck shoe with a cut card. Reshuffled between rounds once the cut card is reached. */
+/**
+ * A real shoe: so many decks, and no more. Cards go from the shoe to the table and from the table to
+ * the discard tray, and only a shuffle brings them back. The house plants a cut card a quarter of the
+ * way from the back; once play reaches it, this is the last round before the next shuffle.
+ */
 export class Shoe {
-  constructor(decks, randomInt = secureRandomInt, penetration = 0.75) {
-    this.decks = decks;
+  constructor(decks, randomInt = secureRandomInt, cutCard = decks * 13) {
     this.randomInt = randomInt;
     this.size = decks * 52;
-    this.cutAt = Math.round(this.size * (1 - penetration));
-    this.cards = [];
-    this.shuffle();
-  }
-
-  shuffle() {
-    const a = [];
-    for (let d = 0; d < this.decks; d++) for (let c = 0; c < 52; c++) a.push(c);
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = this.randomInt(i + 1);
-      const t = a[i];
-      a[i] = a[j];
-      a[j] = t;
-    }
-    this.cards = a;
+    this.cutCard = cutCard;
+    this.cards = []; // waiting to be dealt; the next card out is the last one here
+    this.out = []; // on the table
+    this.tray = []; // finished with; new decks start here, to be shuffled before the first round
+    for (let d = 0; d < decks; d++) for (let c = 0; c < 52; c++) this.tray.push(c);
   }
 
   get remaining() {
@@ -69,12 +62,55 @@ export class Shoe {
   }
 
   get needsShuffle() {
-    return this.cards.length <= this.cutAt;
+    return this.cards.length <= this.cutCard;
+  }
+
+  _mix(a) {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = this.randomInt(i + 1);
+      const t = a[i];
+      a[i] = a[j];
+      a[j] = t;
+    }
+    return a;
+  }
+
+  /** Gather every card there is into one pile and shuffle it. */
+  shuffle() {
+    this.cards = this._mix([...this.tray, ...this.out, ...this.cards]);
+    this.out = [];
+    this.tray = [];
+  }
+
+  /** Cut the pile: `percent` of it is lifted off the front, where the next card comes from, and goes to the back. */
+  cut(percent) {
+    const n = Math.max(1, Math.min(this.cards.length - 1, Math.round((this.cards.length * percent) / 100)));
+    const at = this.cards.length - n;
+    this.cards = [...this.cards.slice(at), ...this.cards.slice(0, at)];
+    return n;
   }
 
   draw() {
-    // The cut card leaves far more cards than one round can use, so this is only a safety net.
-    if (this.cards.length === 0) this.shuffle();
-    return this.cards.pop();
+    // The cut card leaves far more cards than one round can use. If they ever did run out, the
+    // house would shuffle the discards, never the cards still on the table.
+    if (this.cards.length === 0) {
+      this.cards = this._mix(this.tray);
+      this.tray = [];
+    }
+    const c = this.cards.pop();
+    this.out.push(c);
+    return c;
+  }
+
+  /** The first card after a cut goes straight to the discard tray, unseen. */
+  burn() {
+    this.draw();
+    this.tray.push(this.out.pop());
+  }
+
+  /** The round is over: everything on the table goes to the discard tray. */
+  sweep() {
+    this.tray.push(...this.out);
+    this.out = [];
   }
 }

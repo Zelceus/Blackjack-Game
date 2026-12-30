@@ -94,4 +94,7 @@ export function cpuThinkTime(profile, cards, random) {
   return (520 + random() * 620) * profile.pace * hard;
 }
 
+/** Where a CPU player cuts the pile, in percent from the front: never too close to either end. */
+export const cpuCut = (random) => 20 + Math.floor(random() * 61);
+
 export const isTenOrAce = (c) => valueOf(c) >= 10;

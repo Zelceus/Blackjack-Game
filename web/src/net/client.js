@@ -372,6 +372,7 @@ export class ClientSession {
   ready(bets) { this._bets('d', bets, 'deal'); }
   insure(yes) { if (this.state === 'playing' && this.link) this.link.send({ t: 'i', y: yes ? 1 : 0 }, 'insure'); }
   act(move, turn) { if (this.state === 'playing' && this.link) this.link.send({ t: 'a', m: move, k: turn }, 'move'); }
+  cut(at, turn) { if (this.state === 'playing' && this.link) this.link.send({ t: 'c', p: at, k: turn }, 'cut'); }
   buyIn() { if (this.state === 'playing' && this.link) this.link.send({ t: 'buy' }, 'buy'); }
 
   /** Leave the room. Resolves once Bluetooth is free again. */

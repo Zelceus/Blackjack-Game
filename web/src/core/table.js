@@ -2,7 +2,7 @@ import { Shoe, handTotal, secureRandomInt, valueOf } from './cards.js';
 import {
   RULES, SEVENS, TIE_PAYS, houseMustDraw, isNatural, legalMoves, matchCount, sanitizeBets, settleHand, sevensLine,
 } from './rules.js';
-import { cpuBets, cpuPlay, cpuThinkTime, cpuWantsInsurance, isTenOrAce, makeCpu } from './cpu.js';
+import { cpuBets, cpuCut, cpuPlay, cpuThinkTime, cpuWantsInsurance, isTenOrAce, makeCpu } from './cpu.js';
 
 const STOPPED = Symbol('table stopped');
 
@@ -25,8 +25,11 @@ export const DEFAULT_OPTIONS = Object.freeze({
 });
 
 // Pauses between steps, in milliseconds at normal speed.
-const PACE = {
-  shuffle: 1300,
+export const PACE = {
+  shuffle: 3000,
+  cutThink: 1100,
+  cutting: 2700,
+  burn: 620,
   beforeDeal: 450,
   card: 360,
   sideBets: 1100,
@@ -54,7 +57,7 @@ export class Table {
     this.options = { ...DEFAULT_OPTIONS, ...options };
     this.clock = clock;
     this.random = random || (() => randomInt(1 << 30) / (1 << 30));
-    this.shoe = shoe || new Shoe(RULES.decks, randomInt);
+    this.shoe = shoe || new Shoe(RULES.decks, randomInt, RULES.cutCard);
     this.onChange = onChange || (() => {});
     this.speed = SPEEDS[this.options.speed] || 1;
 
@@ -66,8 +69,10 @@ export class Table {
     this.asking = false; // true only while a move is being waited for
     this.deadline = null;
     this.house = { cards: [], hidden: true };
+    this.cutting = null; // while the pile is out of the shoe: { seat, at }, see _shuffling()
     this.seats = [];
     for (const s of seats) this.seats.push(this._newSeat(s));
+    this.nextCut = Math.max(0, seats.findIndex((s) => s.kind === 'human')); // a person has the first cut
 
     this._waits = new Set();
     this._stopped = false;
@@ -130,6 +135,7 @@ export class Table {
 
   async _run() {
     for (;;) {
+      if (this.shoe.needsShuffle) await this._shuffling();
       await this._betting();
       if (!this.seats.some((s) => s.inRound)) {
         await this._sleep(PACE.idle);
@@ -201,6 +207,85 @@ export class Table {
     return { c: this.shoe.draw(), u: this._uid++ };
   }
 
+  // ---------------------------------------------------------------- shuffle and cut
+
+  /**
+   * Between rounds, once the cut card is out: the house gathers every card, shuffles, and offers the
+   * pile to a player to cut. It then moves the cut part to the back, plants the cut card for next
+   * time, puts the pile in the shoe and burns the first card.
+   *
+   * `cutting` is what everyone sees of it: whose cut it is (-1 for the house) and, once decided,
+   * where they cut, in percent of the pile from the front.
+   */
+  async _shuffling() {
+    this.phase = 'shuffle';
+    this.cutting = { seat: this.nextCut, at: null };
+    this.shoe.shuffle();
+    this._changed();
+    await this._sleep(PACE.shuffle);
+
+    // Every shuffle it is the next player's turn. Whoever passes hands it on to the player after them.
+    const first = this.nextCut;
+    const n = this.seats.length;
+    let at = 0;
+    for (let k = 0; k < n && !at; k++) {
+      const i = (first + k) % n;
+      this.nextCut = (i + 1) % n;
+      at = await this._askToCut(i);
+    }
+    if (!at) {
+      this.nextCut = (first + 1) % n;
+      this.cutting.seat = -1;
+      at = cpuCut(this.random);
+    }
+
+    this.phase = 'cutting';
+    this.cutting.at = at;
+    this.shoe.cut(at);
+    this._changed();
+    await this._sleep(PACE.cutting);
+    this.shoe.burn();
+    this._changed();
+    await this._sleep(PACE.burn);
+    this.cutting = null;
+  }
+
+  /** Where the player in seat `i` cuts, or 0 if they pass or let the time run out. */
+  async _askToCut(i) {
+    const seat = this.seats[i];
+    this.phase = 'cut';
+    this.cutting = { seat: i, at: null };
+    this.turn++;
+    seat.input = null;
+    if (seat.kind === 'human') this._setDeadline(this.options.turnSeconds);
+    this._changed();
+    try {
+      for (;;) {
+        if (seat.kind === 'cpu') {
+          if (this.deadline) {
+            this.deadline = null;
+            this._changed();
+          }
+          const until = this.clock.now() + PACE.cutThink * seat.profile.pace * this.speed;
+          while (seat.kind === 'cpu' && this.clock.now() < until) await this._untilPoked(until - this.clock.now());
+          if (seat.kind !== 'cpu') continue; // the player came back just in time
+          return cpuCut(this.random);
+        }
+        if (!this.deadline && this.options.turnSeconds > 0) {
+          this._setDeadline(this.options.turnSeconds);
+          this._changed();
+        }
+        if (seat.input !== null) return seat.input;
+        const left = this._timeLeft();
+        if (left <= 0) return 0;
+        await this._untilPoked(left);
+      }
+    } finally {
+      seat.input = null;
+      this.deadline = null;
+    }
+  }
+
   // ---------------------------------------------------------------- the round
 
   async _betting() {
@@ -266,12 +351,6 @@ export class Table {
   }
 
   async _dealing() {
-    if (this.shoe.needsShuffle) {
-      this.phase = 'shuffle';
-      this.shoe.shuffle();
-      this._changed();
-      await this._sleep(PACE.shuffle);
-    }
     this.phase = 'deal';
     this._changed();
     await this._sleep(PACE.beforeDeal);
@@ -550,6 +629,7 @@ export class Table {
   async _clearing() {
     this.phase = 'clear';
     this.house = { cards: [], hidden: true };
+    this.shoe.sweep();
     for (const s of this.seats) {
       const { net } = s;
       Object.assign(s, this._freshRound(), { net });
@@ -608,6 +688,17 @@ export class Table {
     return true;
   }
 
+  /** Cut the pile `at` percent from the front, or pass with 0. `turn` works as it does in act(). */
+  cut(i, at, turn) {
+    const s = this.seats[i];
+    if (this.phase !== 'cut' || this.cutting.seat !== i || !s || s.kind !== 'human') return false;
+    if (turn !== this.turn || s.input !== null) return false;
+    const n = Math.round(Number(at));
+    s.input = n > 0 ? Math.max(RULES.cutFrom, Math.min(RULES.cutTo, n)) : 0;
+    this._poke();
+    return true;
+  }
+
   /** A player who has run out of chips buys in again for the starting amount. */
   buyIn(i) {
     const s = this.seats[i];
@@ -655,7 +746,8 @@ export class Table {
       active: this.active ? this.active.slice() : null,
       legal: null,
       timer: null,
-      shoe: Math.max(0, Math.min(100, Math.round((this.shoe.remaining / this.shoe.size) * 100))),
+      shoe: this.shoe.remaining, // how many cards are left to deal
+      cut: this.cutting ? { ...this.cutting } : null,
       house: this.house.cards.map((x, i) => (i === 0 && this.house.hidden ? [-1, x.u] : [x.c, x.u])),
       seats: this.seats.map((s) => ({
         name: s.name,

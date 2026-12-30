@@ -8,7 +8,7 @@ import fs from 'node:fs';
 const readable = process.argv.includes('--readable');
 const target = ['chrome64', 'safari15']; // Android 7 with an updated WebView, iOS 15
 
-const js = await build({ entryPoints: ['web/src/main.js'], bundle: true, format: 'iife', target, charset: 'utf8', minify: !readable, write: false, legalComments: 'none' });
+const js = await build({ entryPoints: ['web/src/main.js'], bundle: true, format: 'iife', target, charset: 'utf8', minify: !readable, write: false, legalComments: 'none', loader: { '.mp3': 'base64' } });
 const css = await build({ entryPoints: ['web/style.css'], bundle: true, target, minify: !readable, write: false, loader: { '.woff2': 'dataurl', '.png': 'dataurl' } });
 const code = js.outputFiles[0].text;
 const style = css.outputFiles[0].text;

@@ -1,7 +1,7 @@
 import { RULES } from '../core/rules.js';
 
 // The table as a short line of text, so a whole snapshot fits in one to three Bluetooth packets.
-const PHASES = ['idle', 'shuffle', 'bet', 'deal', 'insurance', 'peek', 'play', 'house', 'result', 'clear'];
+const PHASES = ['idle', 'shuffle', 'bet', 'deal', 'insurance', 'peek', 'play', 'house', 'result', 'clear', 'cut', 'cutting'];
 const OUTCOMES = ['bust', 'push', 'blackjack', 'lose', 'win'];
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 
@@ -77,6 +77,7 @@ export function packView(v) {
     num(v.n), num(v.round), PHASES.indexOf(v.phase), num(v.turn),
     v.active ? v.active[0] : '', v.active ? v.active[1] : '', num(legal),
     v.timer ? num(Math.round(v.timer.left)) : '', v.timer ? num(v.timer.total) : '', num(v.shoe), packCards(v.house),
+    v.cut ? num(v.cut.seat) : '', v.cut ? num(v.cut.at) : '',
   ].join(',');
   return [head, ...v.seats.map(packSeat)].join(';');
 }
@@ -86,7 +87,7 @@ export function readView(text) {
   const p = head.split(',');
   const legal = int(p[6]);
   const phase = PHASES[Number(p[2])];
-  if (p.length !== 11 || !phase || seats.length !== RULES.seats) throw new Error('unreadable table snapshot');
+  if (p.length !== 13 || !phase || seats.length !== RULES.seats) throw new Error('unreadable table snapshot');
   return {
     n: int(p[0]),
     round: int(p[1]),
@@ -97,6 +98,7 @@ export function readView(text) {
     timer: p[7] === '' ? null : { left: int(p[7]), total: int(p[8]) },
     shoe: int(p[9]),
     house: readCards(p[10]),
+    cut: p[11] === '' ? null : { seat: int(p[11]), at: int(p[12]) },
     seats: seats.map(readSeat),
   };
 }

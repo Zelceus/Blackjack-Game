@@ -1,15 +1,21 @@
-# Builds the iPhone app on GitHub's own Macs, for anyone without one.
-# It runs when the iPhone project changes, or by hand from the Actions tab. The finished app is in the
-# run's downloads, and the newest one is always on the branch called iphone-build.
+# Builds the iPhone app on GitHub's own Macs, for anyone without one, and publishes new versions.
+# It runs when the iPhone project or the release notes change, or by hand from the Actions tab.
+# The finished app is in the run's downloads, and the newest one is always on the branch iphone-build.
+#
+# Publishing: a version with notes in releases/<version>.md goes on the Releases page, with the
+# iPhone app built here and the Android app and web copy from the branch android-build. Those two are
+# made and signed elsewhere, because the signing key must never be online.
+#
 # The .ipa is not signed: install it with a tool that signs it with your own Apple ID.
-name: Build the iPhone app
+name: Build and release
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['ios/**', '.github/workflows/build-iphone.yml']
+    paths: ['ios/**', 'releases/**', '.github/workflows/build-iphone.yml']
 permissions:
-  contents: write # to put the finished app on its branch
+  contents: write # to put the finished app on its branch and publish releases
+concurrency: release
 jobs:
   iphone:
     runs-on: macos-latest
@@ -37,13 +43,36 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git worktree add --detach ../out
-          mv BlazinBlackjack-unsigned.ipa ../out/
+          cp BlazinBlackjack-unsigned.ipa ../out/
           cd ../out
           git checkout --orphan iphone-build
           git rm -rfq --cached .
           git add -f BlazinBlackjack-unsigned.ipa
           git commit -qm "iPhone app built from $GITHUB_SHA"
           git push -f origin iphone-build
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/.*MARKETING_VERSION = \(.*\);/\1/p' ios/BlazinBlackjack.xcodeproj/project.pbxproj | head -1)
+          notes="releases/$version.md"
+          if [ ! -f "$notes" ]; then echo "no notes for version $version, so nothing to publish"; exit 0; fi
+          git fetch --depth 1 origin android-build
+          mkdir -p made files
+          git archive FETCH_HEAD | tar -x -C made
+          # Both apps must hold this very game, or phones could not play together.
+          unzip -p made/BlazinBlackjack.apk assets/index.html | cmp - ios/BlazinBlackjack/Game/index.html
+          unzip -p BlazinBlackjack-unsigned.ipa Payload/BlazinBlackjack.app/Game/index.html | cmp - ios/BlazinBlackjack/Game/index.html
+          cp made/BlazinBlackjack.apk "files/BlazinBlackjack-$version.apk"
+          cp BlazinBlackjack-unsigned.ipa "files/BlazinBlackjack-$version.ipa"
+          cp made/BlazinBlackjack-web.zip "files/BlazinBlackjack-$version-web.zip"
+          title="Blazin' Blackjack $version"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            gh release edit "v$version" --title "$title" --notes-file "$notes"
+            gh release upload "v$version" files/* --clobber
+          else
+            gh release create "v$version" files/* --target "$GITHUB_SHA" --title "$title" --notes-file "$notes" --latest
+          fi
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

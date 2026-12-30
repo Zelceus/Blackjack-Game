@@ -101,6 +101,7 @@ test('every table snapshot survives packing, and packs small', async () => {
   let n = 0;
   let biggest = 0;
   let bytes = 0;
+  let cuts = 0;
   const table = new Table({
     seats: [{ name: 'Pablo', kind: 'human' }, { name: 'José ♠', kind: 'human' }, { kind: 'cpu' }, { kind: 'cpu' }, { kind: 'cpu' }, { kind: 'cpu' }],
     options: { betSeconds: 20, turnSeconds: 10, startBank: 500000, cpuInfinite: true, blazing: true },
@@ -120,6 +121,7 @@ test('every table snapshot survives packing, and packs small', async () => {
     for (let k = 0; k < 8; k++) await null;
     for (const i of [0, 1]) {
       if (table.phase === 'bet') { table.buyIn(i); table.ready(i, { bet: 100 + 50 * Math.floor(r() * 400), match: 250, tie: 100, sevens: 50 * Math.floor(r() * 9) }); }
+      if (table.phase === 'cut') { cuts++; table.cut(i, r() < 0.3 ? 0 : 10 + Math.floor(r() * 80), table.turn); }
       if (table.phase === 'insurance') table.insure(i, r() < 0.5);
       if (table.asking && r() < 0.8) table.act(i, ['hit', 'stand', 'double', 'split', 'split'][Math.floor(r() * 5)], table.turn);
     }
@@ -127,9 +129,11 @@ test('every table snapshot survives packing, and packs small', async () => {
   }
   table.stop();
   console.log(`snapshots: average ${Math.round(bytes / n)} bytes, biggest ${biggest}`);
-  assert.ok(biggest < 1300);
+  assert.ok(biggest < 1300 && cuts > 3);
   assert.throws(() => readView('nonsense'));
-  // A snapshot from version 1 of the app had fewer fields; it must be refused, not misread.
+  // A snapshot from an older version of the app has fewer fields; it must be refused, not misread.
+  const [head, ...rest] = packView(table.view()).split(';');
+  assert.throws(() => readView([head.split(',').slice(0, -2).join(','), ...rest].join(';')));
   const old = packView(table.view()).split(';').map((x, i) => (i ? x.split(',').slice(0, -2).join(',') : x)).join(';');
   assert.throws(() => readView(old));
   assert.throws(() => readView(''));
