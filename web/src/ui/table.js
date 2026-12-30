@@ -362,6 +362,7 @@ export class TableScreen {
     el.style.setProperty('--k', `${l.k}px`);
     this.farFlightsEl.append(el);
     const at = (p, scale) => `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-50%) rotate(${p.rot}deg) scale(${scale})`;
+    el.style.transform = at(l.discard, 0.8); // where it ends up, for the moment after the animation
     const anim = el.animate([{ transform: at({ x: l.shoe.x - 14 * l.u, y: l.shoe.y + 6 * l.u, rot: l.shoe.rot - 90 }, 0.86) }, { transform: at(l.discard, 0.8) }], { duration: 460, easing: 'cubic-bezier(.22,.68,.28,1)' });
     anim.onfinish = anim.oncancel = () => el.remove();
     setTimeout(() => el.remove(), 900);
@@ -675,7 +676,10 @@ export class TableScreen {
       { transform: `translate(${to.x}px,${to.y}px)`, opacity: 1, offset: 0.92 },
       { transform: `translate(${to.x}px,${to.y}px)`, opacity: 0 },
     ];
-    if (delay && !waits) el.style.opacity = '0';
+    // Before it starts and after it ends the browser may draw it once without the animation. Then it
+    // has to be out of sight, and not in the corner of the screen.
+    el.style.transform = path[2].transform;
+    el.style.opacity = '0';
     const anim = el.animate(path, { duration: 520, delay, easing: 'cubic-bezier(.3,.6,.3,1)', fill: waits ? 'backwards' : 'none' });
     const done = () => el.remove();
     anim.onfinish = done;

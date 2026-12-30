@@ -43,7 +43,7 @@ sudo apt install aapt apksigner zipalign dalvik-exchange default-jdk-headless zi
 PLATFORM=/path/to/android-35/android.jar RESLIB=/path/to/android-34/android.jar android/build-apk.sh
 ```
 
-The two `android.jar` files come with the Android SDK, in its `platforms` folder. The result is `out/BlazinBlackjack.apk`. This is version 1.3. For the next update, put `VERSION_CODE=5 VERSION_NAME=1.4` in front, and raise the numbers each time.
+The two `android.jar` files come with the Android SDK, in its `platforms` folder. The result is `out/BlazinBlackjack.apk`. This is version 1.3.1. For the next update, put `VERSION_CODE=6 VERSION_NAME=1.4` in front, and raise the numbers each time.
 
 Phones can only share a table when they run the same version of the app. If you change what they send each other, raise `PROTOCOL` in `web/src/net/advert.js` too, so that older versions are turned away with a clear message.
 

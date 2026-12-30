@@ -83,17 +83,16 @@ svg { display: block; }
 
 .card {
   position: absolute; top: 0; left: 0; width: calc(46 * var(--k)); height: calc(64 * var(--k));
-  transition: transform .36s cubic-bezier(.22, .68, .28, 1) var(--late, 0ms); perspective: calc(300 * var(--k));
+  transition: transform .36s cubic-bezier(.22, .68, .28, 1) var(--late, 0ms);
 }
-.still-cards .card, .still-cards .inner { transition: none; }
-.inner { position: absolute; top: 0; left: 0; right: 0; bottom: 0; transform-style: preserve-3d; -webkit-transform-style: preserve-3d; transform: rotateY(180deg); transition: transform .34s ease-in-out calc(var(--late, 0ms) + 60ms); }
-.card.up .inner { transform: rotateY(0deg); }
+.still-cards .card, .still-cards .inner > * { transition: none !important; }
+.inner { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
 .card.dim .face { filter: brightness(.72); }
 .face, .card-back {
   position: absolute; top: 0; left: 0; right: 0; bottom: 0; border-radius: calc(4.5 * var(--k)); overflow: hidden;
-  backface-visibility: hidden; -webkit-backface-visibility: hidden; box-shadow: 0 calc(1 * var(--k)) calc(3 * var(--k)) rgba(0, 0, 0, .42);
+  box-shadow: 0 calc(1 * var(--k)) calc(3 * var(--k)) rgba(0, 0, 0, .42);
 }
-.face { background: var(--ivory); color: #1a1d22; transform: rotateY(0deg); box-shadow: 0 calc(1 * var(--k)) calc(3 * var(--k)) rgba(0, 0, 0, .42), inset 0 0 0 calc(.7 * var(--k)) rgba(60, 50, 30, .35); }
+.face { background: var(--ivory); color: #1a1d22; box-shadow: 0 calc(1 * var(--k)) calc(3 * var(--k)) rgba(0, 0, 0, .42), inset 0 0 0 calc(.7 * var(--k)) rgba(60, 50, 30, .35); }
 .face.red { color: #bf2630; }
 .corner-mark { position: absolute; left: calc(2 * var(--k)); top: calc(1 * var(--k)); width: calc(16 * var(--k)); text-align: center; line-height: 1; }
 .corner-mark b { display: block; font-weight: 700; font-size: calc(21 * var(--k)); line-height: .98; }
@@ -105,7 +104,12 @@ svg { display: block; }
   background-image: linear-gradient(45deg, rgba(255, 236, 214, .5) 12%, transparent 13%, transparent 87%, rgba(255, 236, 214, .5) 88%), linear-gradient(-45deg, rgba(255, 236, 214, .5) 12%, transparent 13%, transparent 87%, rgba(255, 236, 214, .5) 88%);
   background-size: calc(7 * var(--k)) calc(7 * var(--k)); background-position: center;
 }
-.inner .card-back { transform: rotateY(180deg); }
+/* Turning a card over: the side you see narrows to nothing, then the other side widens. Really turning
+   it in depth looks the same this fast, but some versions of Safari then show the wrong side. */
+.inner .card-back { transform: scaleX(1); transition: transform .17s ease-out calc(var(--late, 0ms) + 230ms); }
+.inner .face { transform: scaleX(0); transition: transform .17s ease-in calc(var(--late, 0ms) + 60ms); }
+.card.up .card-back { transform: scaleX(0); transition: transform .17s ease-in calc(var(--late, 0ms) + 60ms); }
+.card.up .face { transform: scaleX(1); transition: transform .17s ease-out calc(var(--late, 0ms) + 230ms); }
 
 .shoe { width: calc(78 * var(--k)); height: calc(54 * var(--k)); }
 .shoe-body { position: absolute; top: 0; right: 0; left: calc(12 * var(--k)); bottom: 0; border-radius: calc(5 * var(--k)); background: linear-gradient(160deg, #3b3f44, #15181b 60%); box-shadow: 0 calc(3 * var(--k)) calc(8 * var(--k)) rgba(0, 0, 0, .5), inset 0 0 0 calc(1 * var(--k)) rgba(255, 255, 255, .14); }
@@ -347,7 +351,7 @@ svg { display: block; }
 .chart-note { padding: calc(4 * var(--u)) calc(11 * var(--u)) calc(14 * var(--u)); font-size: calc(12.5 * var(--u)); line-height: 1.35; color: #4a524d; }
 
 @media (prefers-reduced-motion: reduce) {
-  .card, .inner, .chart, .plaque, .deal, .pay-card, .actor, .far { transition-duration: .01s !important; }
+  .card, .inner > *, .chart, .plaque, .deal, .pay-card, .actor, .far { transition-duration: .01s !important; }
   .pick.sevens.asking, .pick.sevens.asking .ico { animation: none; }
 }
 

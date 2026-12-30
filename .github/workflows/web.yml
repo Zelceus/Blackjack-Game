@@ -67,12 +67,19 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with: { node-version: 22 }
-      - name: Play two rounds over the internet
-        env:
-          SITE: ${{ needs.deploy.outputs.address }}
+      - name: Get Safari's engine
         run: |
           npm ci
           node build.mjs
-          npm install --no-save playwright-core
+          npm install --no-save playwright
+          # The download hangs now and then, so it gets a time limit and a second try.
+          timeout -k 10 240 npx playwright install --with-deps webkit || timeout -k 10 300 npx playwright install --with-deps webkit
+      - name: Play two rounds over the internet, once with a friend in Chrome and once on an iPhone
+        env:
+          SITE: ${{ needs.deploy.outputs.address }}
+        run: |
           # A public relay can have a bad moment, so there is a second try.
-          node tools/play-online.mjs $SITE || (sleep 30 && node tools/play-online.mjs $SITE)
+          for GUEST in chrome webkit; do
+            export GUEST
+            node tools/play-online.mjs $SITE || (sleep 30 && node tools/play-online.mjs $SITE)
+          done

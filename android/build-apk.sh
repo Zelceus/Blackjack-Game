@@ -5,8 +5,8 @@
 #             the API 35 one, in which case the API 34 one does the same job
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION_CODE=${VERSION_CODE:-4}
-VERSION_NAME=${VERSION_NAME:-1.3}
+VERSION_CODE=${VERSION_CODE:-5}
+VERSION_NAME=${VERSION_NAME:-1.3.1}
 OUT=${OUT:-../out}
 RESLIB=${RESLIB:-$PLATFORM}
 SRC=app/src/main
