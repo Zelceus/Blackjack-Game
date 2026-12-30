@@ -2,32 +2,33 @@
 
     python3 tools/sounds.py mirelo-sounds.mp3
 
-Mirelo made every sound; its takes come as one long file, laid out as listed in TAKES. This script
-trims them, brings them to an even loudness, builds the shuffle, finds where the lounge music can
-loop, and writes web/sounds/. Needs ffmpeg and numpy.
+Mirelo made every sound; its takes come as one long file. This script cuts out each one, brings them
+to an even loudness, builds the shuffle from card sounds, and writes every sound as a file of its own
+to web/sounds/. Needs ffmpeg and numpy.
 """
-import json, subprocess, sys
+import os, subprocess, sys
 import numpy as np
 
 SR = 44100
 OUT = 'web/sounds'
 rng = np.random.default_rng(7)
 
-# Where each take starts in the recording and how long it may be, in seconds.
-TAKES = {
-    'pop': [(0, .6), (1, .6), (2, .6), (3, .6)],
-    'chip': [(4, .7), (5, .7), (6, .7), (7, .7)],
-    'stack': [(8, 1.2), (9.5, 1.2)],
-    'fire': [(11, 1.8), (13.2, 1.8), (15.4, 1.8)],
-    'card': [(17.6, .7), (18.6, .7), (19.6, .7), (20.6, .7)],
-    'flip': [(21.6, .6), (22.6, .6), (23.6, .6)],
-    'cut': [(34.8, 1.0), (37.4, 1.0), (38.7, 1.0)],
-    'place': [(36.1, 1.0)],
+# Where to cut, in seconds from the start of the recording: each window holds one sound and nothing
+# else. Mirelo's takes come with a wait in front of them, or with several sounds in a row, so these
+# were set by looking at each one closely. What you tap has to be heard at once.
+CUTS = {
+    'button-pop': [(.081, .27), (1.179, 1.33), (2.0, 2.25), (3.054, 3.22)],
+    'chip': [(4.322, 4.50), (5.012, 5.20), (6.0, 6.26), (7.024, 7.21), (7.358, 7.56)],
+    'chips': [(8.165, 8.93), (9.5, 10.10)],
+    'flames': [(11.0, 12.46), (13.31, 14.55), (15.605, 16.75)],
+    'card': [(17.62, 17.82), (18.80, 18.99), (20.045, 20.23), (21.06, 21.27)],
+    'card-turn': [(21.60, 21.84), (23.025, 23.16), (23.775, 24.0)],
+    'cut': [(34.99, 35.18), (37.53, 37.80), (39.44, 39.60)],
+    'cut-down': [(36.375, 36.56)],
 }
-RIFFLES = [(28.0, 1.4), (29.7, 1.4), (31.4, 1.4)]
-OPENING = (41.0, 10.03)
-LOUNGE = (53.0, 80.03)
-MARK = 0.1  # a click this far into the effects tells the game how its decoder pads the start
+SNAPS = [(24.6, 27.6), (28.0, 28.8), (29.7, 31.1), (31.4, 32.8)]  # where single card edges can be heard
+OPENING = (41.0, 49.6)
+LOUNGE = (53.0, 129.4)
 
 
 def read(path):
@@ -45,11 +46,15 @@ def db(v):
     return 10 ** (v / 20)
 
 
-def loudness(x, window=.04):
-    """The loudest moment, as RMS over a short window."""
-    n = max(1, int(window * SR))
-    p = np.convolve(x ** 2, np.ones(n) / n, 'same')
-    return np.sqrt(p.max())
+def loudness(x, window=.05):
+    """How loud the loudest moment seems. Ears miss much of what is low and favour what is bright, so
+    this weighs the sound the way loudness meters do (about 4 dB more from 1.5 kHz up, less below 100 Hz)."""
+    f = np.fft.rfft(x, len(x) * 2)
+    w = np.fft.rfftfreq(len(x) * 2, 1 / SR)
+    weigh = (1 + (db(4) - 1) * (w ** 2 / (w ** 2 + 1500 ** 2))) * (w ** 2 / (w ** 2 + 60 ** 2))
+    y = np.fft.irfft(f * weigh, len(x) * 2)[:len(x)]
+    n = int(window * SR)
+    return np.sqrt(np.convolve(y ** 2, np.ones(n) / n, 'full').max())
 
 
 def highpass(x, hz):
@@ -64,13 +69,7 @@ def lowpass(x, hz):
     return np.fft.irfft(f / (1 + (w / hz) ** 4), len(x) * 2)[:len(x)]
 
 
-def trim(x, floor=-42, pre=.003, post=.04):
-    env = np.convolve(np.abs(x), np.ones(int(.004 * SR)) / int(.004 * SR), 'same')
-    on = np.nonzero(env > env.max() * db(floor))[0]
-    return x[max(0, on[0] - int(pre * SR)):min(len(x), on[-1] + int(post * SR))]
-
-
-def edges(x, fade_in=.002, fade_out=.03):
+def edges(x, fade_in=.0015, fade_out=.03):
     x = x.copy()
     a, b = int(fade_in * SR), min(len(x) // 2, int(fade_out * SR))
     x[:a] *= np.linspace(0, 1, a)
@@ -78,13 +77,18 @@ def edges(x, fade_in=.002, fade_out=.03):
     return x
 
 
-def level(x, rms=-17, peak=-1.5):
-    x = x * db(rms) / max(1e-9, loudness(x))
-    return x * min(1, db(peak) / np.abs(x).max())
+def level(x, loud=-17, peak=-1.5):
+    """Bring a sound to an even loudness. Some takes have a spike or two far above the rest, which
+    would keep them too quiet; those tips are rounded off."""
+    top = db(peak)
+    for _ in range(6):
+        x = x * db(loud) / max(1e-9, loudness(x))
+        x = np.where(np.abs(x) > .5 * top, np.sign(x) * top * (.5 + .5 * np.tanh((np.abs(x) / top - .5) / .5)), x)
+    return x
 
 
-def cut(mix, at, long):
-    return mix[int(at * SR):int((at + long) * SR)].mean(axis=1)
+def cut(mix, start, end):
+    return mix[int(start * SR):int(end * SR)].mean(axis=1)
 
 
 def ticks(x, width=.011):
@@ -140,91 +144,54 @@ def riffle(snaps, slide, tap, long=.92):
     return edges(x[:n], .002, .03)
 
 
-def loop_points(x):
-    """Two places in the music that sound alike, bar for bar, so that jumping back can't be heard."""
-    mono = lowpass(x.mean(axis=1), 6000)
-    hop = 441
-    frames = len(mono) // hop - 8
-    win = np.hanning(hop * 8)
-    spec = np.array([np.abs(np.fft.rfft(mono[i * hop:i * hop + hop * 8] * win))[:400] for i in range(frames)])
-    bands = np.add.reduceat(spec, np.unique(np.geomspace(1, 399, 48).astype(int)), axis=1)
-    f = np.log1p(bands * 20)
-    f = (f - f.mean(0)) / (f.std(0) + 1e-6)
-    flux = np.maximum(0, np.diff(f, axis=0)).sum(1)
-    ac = np.correlate(flux - flux.mean(), flux - flux.mean(), 'full')[len(flux) - 1:]
-    lags = np.arange(35, 90)
-    beat = lags[np.argmax([ac[l] + .5 * ac[2 * l] + .5 * ac[4 * l] for l in lags])]
-    look = 200  # two seconds either side of the join have to match
-    best = None
-    env = np.convolve((mono ** 2), np.ones(SR // 2) / (SR // 2), 'same')[::hop][:frames]
-    quiet = np.nonzero(env > np.median(env) * .25)[0][-1]
-    for b in range(int(quiet - 900), int(quiet - look - 40), 5):
-        for a in range(600, 2400, 5):
-            if b - a < 4000:
-                continue
-            d = ((f[a - look:a + look:4] - f[b - look:b + look:4]) ** 2).mean()
-            if best is None or d < best[0]:
-                best = (d, a, b)
-    d, a, b = best
-    for i in range(a - 5, a + 6):
-        for j in range(b - 5, b + 6):
-            e = ((f[i - look:i + look:2] - f[j - look:j + look:2]) ** 2).mean()
-            if e < d:
-                d, a, b = e, i, j
-    # Line the two up to the sample.
-    A, W, S = a * hop, int(.35 * SR), int(.012 * SR)
-    B = b * hop
-    ref = mono[A - W:A + W]
-    scores = [np.dot(ref, mono[B + s - W:B + s + W]) / (np.linalg.norm(ref) * np.linalg.norm(mono[B + s - W:B + s + W]) + 1e-9) for s in range(-S, S + 1)]
-    s = int(np.argmax(scores)) - S
-    return A, B + s, d, scores[s + S], 6000 / beat
-
-
 def main(path):
     mix = read(path)
     clips = {}
-    for name, takes in TAKES.items():
-        out = []
-        for at, long in takes:
-            x = highpass(cut(mix, at, long), 45)
-            x = edges(trim(x, -36 if name == 'fire' else -42), .002, .12 if name == 'fire' else .03)
-            out.append(level(x))
-        clips[name] = out
-    snaps = [t for at, long in RIFFLES for t in ticks(cut(mix, at, long))]
-    tap = clips['place'][0]
-    clips['riffle'] = [level(riffle(snaps, clips['card'][k % 4], tap), -16) for k in range(3)]
+    for name, cuts in CUTS.items():
+        tail = .35 if name == 'flames' else .05
+        clips[name] = [level(edges(highpass(cut(mix, a, b), 45), fade_out=tail)) for a, b in cuts]
+    snaps = [t for a, b in SNAPS for t in ticks(cut(mix, a, b))]
+    clips['shuffle'] = [level(riffle(snaps, clips['card'][3], clips['cut-down'][0]), -16) for _ in range(3)]
 
-    gap = np.zeros(int(.15 * SR))
-    strip = np.zeros(int(.35 * SR))
-    strip[int(MARK * SR):int(MARK * SR) + 40] = .9
-    effects = {}
+    os.makedirs(OUT, exist_ok=True)
+    for old in os.listdir(OUT):
+        os.remove(f'{OUT}/{old}')
+    loads, effects = [], []
     for name, takes in clips.items():
-        effects[name] = []
-        for x in takes:
-            effects[name].append([round(len(strip) / SR, 4), round(len(x) / SR, 4)])
-            strip = np.concatenate([strip, x, gap])
-    write(f'{OUT}/effects.mp3', strip, 96)
+        short = name.replace('-', '')
+        for k, x in enumerate(takes, 1):
+            write(f'{OUT}/{name}-{k}.mp3', x, 96)
+            loads.append(f"import {short}{k} from './{name}-{k}.mp3';")
+        effects.append(f"  '{name}': [" + ', '.join(f'[{short}{k}, {len(x) / SR:.4f}]' for k, x in enumerate(takes, 1)) + '],')
 
-    at, long = OPENING
-    tune = mix[int(at * SR):int((at + long) * SR)]
-    env = np.abs(tune).max(axis=1)
-    last = np.nonzero(env > .004)[0][-1]
-    tune = tune[:last + 1].copy()
-    fade = int(.6 * SR)
+    tune = mix[int(OPENING[0] * SR):int(OPENING[1] * SR)].copy()
+    fade = int(.5 * SR)
     tune[-fade:] *= np.linspace(1, 0, fade)[:, None] ** 1.5
-    write(f'{OUT}/opening.mp3', tune * db(-1.5) / np.abs(tune).max(), 112)
+    write(f'{OUT}/opening-tune.mp3', tune * db(-1.5) / np.abs(tune).max(), 112)
 
-    at, long = LOUNGE
-    music = mix[int(at * SR):int((at + long) * SR)]
-    a, b, d, match, bpm = loop_points(music)
-    # The last tenth of a second before the jump fades over into what comes before the place it jumps to.
-    x = int(.1 * SR)
-    w = np.linspace(0, np.pi / 2, x)[:, None]
-    music = music[:b + int(.25 * SR)].copy()
-    music[b - x:b] = music[b - x:b] * np.cos(w) + music[a - x:a] * np.sin(w)
-    write(f'{OUT}/lounge.mp3', music * db(-1.5) / np.abs(music).max(), 96)
-    json.dump({'mark': MARK, 'effects': effects, 'loop': [round(a / SR, 5), round(b / SR, 5)]}, open(f'{OUT}/sounds.json', 'w'), indent=1)
-    print(f'loop {a / SR:.3f}..{b / SR:.3f} s ({(b - a) / SR:.1f} s), difference {d:.3f}, match {match:.3f}, about {bpm:.0f} bpm; {len(snaps)} card snaps')
+    # The lounge music is a whole piece with an ending of its own, so it is left whole: it plays to
+    # its last chord, waits a moment, and starts again.
+    music = mix[int(LOUNGE[0] * SR):int(LOUNGE[1] * SR)].copy()
+    fade = int(.8 * SR)
+    music[-fade:] *= np.linspace(1, 0, fade)[:, None]
+    music = np.concatenate([music, np.zeros((int(1.2 * SR), 2))])
+    write(f'{OUT}/lounge-music.mp3', music * db(-1.5) / np.abs(music).max(), 96)
+
+    with open(f'{OUT}/index.js', 'w') as f:
+        f.write('\n'.join([
+            '// Written by tools/sounds.py. Every sound is its own file; each comes with its length in seconds.',
+            *loads,
+            "import opening from './opening-tune.mp3';",
+            "import lounge from './lounge-music.mp3';",
+            '',
+            'export const EFFECTS = {',
+            *effects,
+            '};',
+            f'export const OPENING = [opening, {len(tune) / SR:.4f}];',
+            f'export const LOUNGE = [lounge, {len(music) / SR:.4f}];',
+            '',
+        ]))
+    print(f'{len(snaps)} card snaps for the shuffle')
     print({k: [round(len(x) / SR, 2) for x in v] for k, v in clips.items()})
 
 

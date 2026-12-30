@@ -8,7 +8,7 @@ The complete source for the Android and iPhone apps. Both show the same game, an
 | `android/` | The Android app around it, the build script and the signing key |
 | `ios/` | The iPhone app around it, as an Xcode project |
 | `releases/` | What changed in each version; these notes go on the Releases page |
-| `tools/` | The script that cuts the recorded sounds into what the game uses |
+| `tools/` | Cuts the recorded sounds into what the game uses, and plays online for real as a check |
 | `dist/web/` | The web copy, after `node build.mjs` |
 | `test/` | Checks for the rules, the money and multiplayer |
 
@@ -31,6 +31,7 @@ Then build the app again, as below. Good places to start:
 - `web/src/ui/layout.js`: where everything sits, on the table and up close
 - `web/src/ui/pile.js`: the shuffle and the cut
 - `web/src/ui/sound.js`: which sound plays when, and how loud
+- `web/src/net/site.js`: the address of the web copy, for invite links
 - `web/style.css`: colors and sizes
 
 ## Building the Android app
@@ -52,13 +53,13 @@ Phones can only share a table when they run the same version of the app. If you 
 
 ## Sounds
 
-All sounds and music were made with [Mirelo](https://mirelo.ai). `art/mirelo-sounds.mp3` is the recording with every take in it, and `tools/sounds.py` turns it into the three files in `web/sounds` that get packed into the game:
+All sounds and music were made with [Mirelo](https://mirelo.ai). `art/mirelo-sounds.mp3` is the recording with every take in it, and `tools/sounds.py` cuts it into `web/sounds`, one file for each sound. The build packs those into the game:
 
 ```
 python3 tools/sounds.py art/mirelo-sounds.mp3      (needs Python with numpy, and ffmpeg)
 ```
 
-To use other sounds, make a new recording with the takes at the times listed at the top of that script, or change the times.
+To replace one sound, put another MP3 in its place in `web/sounds` and put its length in `web/sounds/index.js`. The times of every cut are at the top of the script.
 
 ## Playing online
 
@@ -68,7 +69,15 @@ The relays are run by EMQX, HiveMQ and Mosquitto for people to try things out. T
 
 ## Putting the web copy online
 
-Everything in `dist/web` goes on any web host that uses `https`, such as GitHub Pages or Netlify. Open the address on a phone and hold it sideways. On an iPhone, tap Share and then Add to Home Screen to give it an icon and the full screen. After the first visit, single player works without internet. Browsers have no access to Bluetooth, so the web copy has single player and online rooms only.
+The web copy lives on GitHub Pages, GitHub's free hosting: <https://zelceus.github.io/Blackjack-Game/>. It lets friends without the app play online rooms. The host's screen has a button that copies an invite link, and that link takes a friend straight to the room.
+
+Switch the hosting on once: Settings, Pages, Source: "GitHub Actions". On GitHub's free plan this needs a public repository. After that, the action "Put the web copy online" publishes every update on `main` and plays two rounds on it to see that online play works. The apps only show the invite button while the web copy is up and has the same version, which they read from its `version.json`.
+
+GitHub Pages only hands out files. It can't run a game server, and doesn't need to: the host's phone deals the cards, and the relays described above pass the messages on.
+
+To use another host, put everything in `dist/web` on any web host that uses `https`, and change the address in `web/src/net/site.js`.
+
+Open the address on a phone and hold it sideways. On an iPhone, tap Share and then Add to Home Screen to give it an icon and the full screen. After the first visit, single player works without internet. Browsers have no access to Bluetooth, so the web copy has single player and online rooms only.
 
 ## Building the iPhone app
 

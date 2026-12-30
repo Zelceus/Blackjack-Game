@@ -7,6 +7,7 @@ import { HostSession, cleanPlayerName, cleanRoomName } from './net/host.js';
 import { sameVersion } from './net/advert.js';
 import { Native } from './native.js';
 import { OnlineRadio, spokenCode } from './net/online.js';
+import { canInvite, copyText, inviteLink, invitedTo } from './net/site.js';
 import { installArt } from './ui/art.js';
 import { Dialogs, Toasts } from './ui/dialogs.js';
 import { button, h } from './ui/dom.js';
@@ -88,8 +89,10 @@ class App {
     window.addEventListener('resize', () => this.fit());
     this.root.addEventListener('click', (e) => this._tapped(e), true);
     window.addEventListener('online', () => this.internet.wake());
+    window.addEventListener('hashchange', () => this._invited());
     this.home();
     this.native.post({ c: 'hello' });
+    this._invited();
   }
 
   // ---------------------------------------------------------------- saved choices
@@ -126,7 +129,7 @@ class App {
     const b = e.target.closest && e.target.closest('button');
     if (!b || b.disabled || (this.screen && this.screen.felt === 'home')) return;
     if (b.classList.contains('chip') || b.classList.contains('cut-it') || b.slid) return;
-    sound.play('pop');
+    sound.play('button-pop');
   }
 
   /** The two switches in the menu at the table. */
@@ -423,6 +426,7 @@ class App {
       }),
       onBack: () => (session ? this.leaveSession() : this.connect(online)),
       onStart: () => session && session.start(),
+      onInvite: () => this._invite(code),
     });
     let session = null;
     screen.lobby({ players: [{ name: cleanPlayerName(this.saved.name), host: true, ready: true }], max: room.max });
@@ -454,10 +458,40 @@ class App {
       });
       this.session = session;
       session.open();
+      if (online) canInvite().then((yes) => { if (yes) screen.canInvite(); });
     });
   }
 
-  async join() {
+  async _invite(code) {
+    const link = inviteLink(code);
+    if (await copyText(link)) this.toasts.say('Link copied. Paste it in a message to your friends.');
+    else this._say(['Send your friends this link', h('p', { class: 'link' }, link)]);
+  }
+
+  /** The page was opened from an invite link: straight to that room, once they've said who they are. */
+  _invited() {
+    const code = invitedTo(location.hash);
+    if (!code) return;
+    history.replaceState(null, '', location.pathname + location.search); // so a refresh doesn't ask again
+    if (this.session || this.solo) { this.toasts.say(`Leave this game first, then join room ${spokenCode(code)}.`); return; }
+    const name = h('input', { type: 'text', maxLength: 12, value: this.saved.name, placeholder: 'Your name', autocomplete: 'off', spellcheck: false, enterkeyhint: 'go', 'aria-label': 'Your name' });
+    const go = () => {
+      dialog.close();
+      this.saved.name = name.value;
+      this._save();
+      this.online = true;
+      this.join(code);
+    };
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { name.blur(); go(); } });
+    const dialog = this.dialogs.open({
+      title: `You\u2019re invited to room ${spokenCode(code)}`,
+      body: h('div', { class: 'veri' }, name, button('act main', 'Join', go), button('act', 'Not now', () => dialog.dismiss())),
+      onDismiss: () => {},
+    });
+  }
+
+  /** The list of rooms; with a `code`, on to that room as soon as it answers. */
+  async join(code) {
     const finderClock = new RealClock();
     let finder = null;
     const { online } = this;
@@ -475,6 +509,7 @@ class App {
     this._prepare('join', screen, () => {
       finder = new RoomFinder({ radio: this.radio, clock: finderClock, onList: (rooms) => { screen.found = rooms; screen.rooms(rooms); if (screen.onFound) screen.onFound(rooms); } });
       finder.start();
+      if (code) this._joinCode(code, () => finder, screen);
     });
   }
 

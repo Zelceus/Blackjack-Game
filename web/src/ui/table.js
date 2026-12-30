@@ -472,7 +472,7 @@ export class TableScreen {
       node.el.style.zIndex = w.z;
       node.el.style.transform = pose(w, w.home);
     }
-    if (turned && !still) sound.play('flip', { after: 60 });
+    if (turned && !still) sound.play('card-turn', { after: 60 });
   }
 
   /** A hand's number changes once its new card has landed, not while it is still in the air. */
@@ -545,17 +545,17 @@ export class TableScreen {
         for (const key of this.spotKeys) {
           if (s[key] <= was[key]) continue;
           this._fly(s[key] - was[key], plate, place(key), { far: true });
-          hear(key === 'sevens' ? 'fire' : 'chip', 440, near);
+          hear(key === 'sevens' ? 'flames' : 'chip', 440, near);
         }
       }
       // Doubling or splitting adds a matching bet.
       const staked = (x) => x.hands.reduce((a, hand) => a + hand.bet, 0);
-      if (view.phase === 'play' && was.hands.length && staked(s) > staked(was)) hear('stack', 380, near);
+      if (view.phase === 'play' && was.hands.length && staked(s) > staked(was)) hear('chips', 380, near);
       if (view.phase === 'play' && was.hands.length && staked(s) > staked(was)) this._fly(staked(s) - staked(was), plate, place('bet'), { k: this._chipScale(i) });
       // Money moving when bets are decided.
       const settle = (key, net, stake) => {
         const spot = place(key);
-        hear(net > 0 ? 'stack' : 'chip', net > 0 ? 260 : 380, near * (net > 0 ? 1 : 0.7));
+        hear(net > 0 ? 'chips' : 'chip', net > 0 ? 260 : 380, near * (net > 0 ? 1 : 0.7));
         if (net < 0) { this._fly(stake, spot, tray); return; }
         this._fly(stake, spot, plate, { delay: net > 0 ? 620 : 0 });
         if (net > 0) { this._fly(net, tray, spot); this._fly(net, spot, plate, { delay: 620 }); }
@@ -912,7 +912,7 @@ export class TableScreen {
     if (this.mode !== 'bet') return;
     this.staged = { ...this.staged, [this.spot]: this.staged[this.spot] + value };
     sound.play('chip', { gain: this.spot === 'sevens' ? 0.6 : 1 });
-    if (this.spot === 'sevens') sound.play('fire');
+    if (this.spot === 'sevens') sound.play('flames');
     this._stagedChanged();
     const box = from.getBoundingClientRect();
     const own = this.el.getBoundingClientRect();
@@ -957,7 +957,7 @@ export class TableScreen {
     if (this.mode !== 'bet' || !this.staged[key]) return;
     const amount = this.staged[key];
     this.staged = { ...this.staged, [key]: 0 };
-    sound.play('stack', { gain: 0.8 });
+    sound.play('chips', { gain: 0.8 });
     this.spot = key;
     if (this.hint) { this.hint = false; this.onHintUsed(); }
     this._stagedChanged();
@@ -969,7 +969,7 @@ export class TableScreen {
   _clearOrRepeat() {
     if (this.mode !== 'bet') return;
     const me = this.view.seats[this.seat];
-    sound.play('stack', { gain: 0.8 });
+    sound.play('chips', { gain: 0.8 });
     if (sum(this.staged) === 0 && this.lastBets) this.staged = sanitizeBets(this.lastBets, me.cash + sum(me), me.infinite, this.blazing);
     else this.staged = none();
     this.spot = 'bet';

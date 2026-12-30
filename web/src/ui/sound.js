@@ -1,27 +1,24 @@
-import effects from '../../sounds/effects.mp3';
-import opening from '../../sounds/opening.mp3';
-import lounge from '../../sounds/lounge.mp3';
-import map from '../../sounds/sounds.json';
+import { EFFECTS, LOUNGE, OPENING } from '../../sounds/index.js';
 
-// Everything you hear. All of it was made with Mirelo; tools/sounds.py cuts it into the three files
-// packed in here: every short effect in one, the opening tune, and the lounge music.
+// Everything you hear. All of it was made with Mirelo; tools/sounds.py cuts the recording into one
+// small file for each sound, and the build packs those into the page.
 //
-// How loud each effect is on its own. They are all brought to the same loudness first.
-const LEVEL = { pop: 0.34, chip: 0.4, stack: 0.36, fire: 0.42, card: 0.42, flip: 0.36, riffle: 0.7, cut: 0.62, place: 0.5 };
-const MUSIC = { opening: 0.55, lounge: 0.2 };
+// How loud each effect is. The files are all equally loud to begin with.
+const LEVEL = { 'button-pop': 0.42, chip: 0.5, chips: 0.5, flames: 0.5, card: 0.55, 'card-turn': 0.48, shuffle: 0.8, cut: 0.8, 'cut-down': 0.7 };
+const MUSIC = { opening: 0.45, lounge: 0.17 };
 const MOST = 14; // effects at once
 
 export class Sound {
   constructor() {
     this.on = { music: true, effects: true };
     this.ctx = null;
-    this.buffers = {};
+    this.takes = {}; // the effects that are ready: name -> [{ buffer, start, long }]
+    this.tunes = {}; // and the music
     this.asleep = false;
     this.wanted = null; // which music should be playing: null, 'opening' or 'lounge'
     this.track = null; // what is: { name, source, gain }
     this.live = new Set();
     this.last = {}; // the take played last time, so the same one never comes twice running
-    this.shift = 0;
   }
 
   /**
@@ -35,10 +32,14 @@ export class Sound {
       // Follow the iPhone's silent switch, and leave the player's own music playing.
       try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch (e) { /* an older iPhone */ }
       try { this.ctx = new Context(); } catch (e) { return; }
-      this._load('effects', effects, (b) => { this.shift = this._lateness(b); });
+      for (const [name, files] of Object.entries(EFFECTS)) {
+        this.takes[name] = [];
+        files.forEach((file) => this._load(file, (take) => this.takes[name].push(take)));
+      }
       // The music is bigger and isn't needed for a while, so it must not hold up this tap.
-      setTimeout(() => this._load('opening', opening), 300);
-      setTimeout(() => this._load('lounge', lounge), 900);
+      const tune = (name, file, after) => setTimeout(() => this._load(file, (take) => { this.tunes[name] = take; this._follow(); }), after);
+      tune('opening', OPENING, 300);
+      tune('lounge', LOUNGE, 900);
     }
     this._resume();
   }
@@ -50,30 +51,16 @@ export class Sound {
     if (p && p.catch) p.catch(() => {});
   }
 
-  /** `packed` is the file as base64 text, the way it sits in the page. */
-  _load(name, packed, then) {
+  /** `packed` is the file as base64 text, the way it sits in the page; `long` is its true length. */
+  _load([packed, long], then) {
     const text = atob(packed);
     const bytes = new Uint8Array(text.length);
     for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
-    const done = (b) => {
-      this.buffers[name] = b;
-      if (then) then(b);
-      this._follow();
-    };
+    // MP3 files begin with a sliver of silence. Most decoders leave it out; one that doesn't gives
+    // itself away by returning more than there should be.
+    const done = (buffer) => then({ buffer, start: buffer.duration > long + 0.02 ? 0.025 : 0, long });
     const p = this.ctx.decodeAudioData(bytes.buffer, done, () => {});
     if (p && p.catch) p.catch(() => {});
-  }
-
-  /** MP3 decoders differ in how much silence they put in front. The first effect's start gives it away. */
-  _lateness(buffer) {
-    const data = buffer.getChannelData(0);
-    const end = Math.min(data.length, Math.round(buffer.sampleRate * (map.mark + 0.2)));
-    let top = 0;
-    for (let i = 0; i < end; i++) top = Math.max(top, Math.abs(data[i]));
-    let i = 0;
-    while (i < end && Math.abs(data[i]) < top * 0.5) i++;
-    const late = i / buffer.sampleRate - map.mark;
-    return top > 0.01 && Math.abs(late) < 0.12 ? late : 0;
   }
 
   // ---------------------------------------------------------------- effects
@@ -81,17 +68,17 @@ export class Sound {
   /** `after` and `length` are in milliseconds; an effect that is told its length fills it exactly. */
   play(name, { after = 0, length = 0, gain = 1 } = {}) {
     const { ctx } = this;
-    const takes = map.effects[name];
-    if (!this.on.effects || this.asleep || !ctx || ctx.state !== 'running' || !this.buffers.effects || !takes) return;
+    const takes = this.takes[name];
+    if (!this.on.effects || this.asleep || !ctx || ctx.state !== 'running' || !takes || !takes.length) return;
     if (this.live.size >= MOST) return;
     let n = Math.floor(Math.random() * takes.length);
     if (n === this.last[name]) n = (n + 1) % takes.length;
     this.last[name] = n;
-    const [at, long] = takes[n];
+    const { buffer, start: at, long } = takes[n];
     const rate = length ? Math.max(0.7, Math.min(1.6, long / (length / 1000))) : 0.97 + Math.random() * 0.06;
     const seconds = length ? Math.min(long / rate, length / 1000) : long / rate;
     const source = ctx.createBufferSource();
-    source.buffer = this.buffers.effects;
+    source.buffer = buffer;
     source.playbackRate.value = rate;
     const volume = ctx.createGain();
     const loud = (LEVEL[name] || 0.4) * gain;
@@ -102,10 +89,10 @@ export class Sound {
     source.connect(volume);
     volume.connect(ctx.destination);
     const one = { name, source, volume };
-    if (name === 'fire') for (const x of this.live) if (x.name === 'fire') this._fade(x, 0.15); // one flame at a time
+    if (name === 'flames') for (const x of this.live) if (x.name === 'flames') this._fade(x, 0.15); // one flame at a time
     this.live.add(one);
     source.onended = () => { this.live.delete(one); volume.disconnect(); };
-    source.start(start, Math.max(0, at + this.shift), seconds * rate + 0.01);
+    source.start(start, at, seconds * rate + 0.01);
   }
 
   _fade({ source, volume }, seconds) {
@@ -129,7 +116,7 @@ export class Sound {
     this.wanted = null;
     this._follow();
     // Cards and chips still on their way are for a table nobody is at any more.
-    for (const x of this.live) if (x.name !== 'pop') this._fade(x, 0.12);
+    for (const x of this.live) if (x.name !== 'button-pop') this._fade(x, 0.12);
   }
 
   /** Bring what is playing in line with what should be. */
@@ -137,11 +124,11 @@ export class Sound {
     const name = this.on.music ? this.wanted : null;
     if (this.track && this.track.name === name) return;
     if (this.track) { this._fade(this.track, 0.5); this.track = null; }
-    const buffer = this.buffers[name];
-    if (!name || !buffer) return; // not loaded yet: comes back here once it is
+    const tune = this.tunes[name];
+    if (!name || !tune) return; // not loaded yet: comes back here once it is
     const { ctx } = this;
     const source = ctx.createBufferSource();
-    source.buffer = buffer;
+    source.buffer = tune.buffer;
     const volume = ctx.createGain();
     const now = ctx.currentTime;
     const track = { name, source, volume };
@@ -151,8 +138,7 @@ export class Sound {
     if (name === 'lounge') {
       volume.gain.setValueAtTime(0, now);
       volume.gain.linearRampToValueAtTime(MUSIC.lounge, now + 1.6);
-      source.loop = true;
-      [source.loopStart, source.loopEnd] = map.loop;
+      source.loop = true; // the file ends with a moment of rest
       source.start(now + 0.02);
     } else {
       volume.gain.setValueAtTime(MUSIC[name], now);

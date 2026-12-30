@@ -94,8 +94,8 @@ export class Pile {
     this.from = from;
     this._start({ name: 'shuffle', length });
     const span = ([a, b]) => [a * length, (b - a) * length];
-    this.onSound('riffle', ...span(SHUFFLE.first));
-    this.onSound('riffle', ...span(SHUFFLE.second));
+    this.onSound('shuffle', ...span(SHUFFLE.first));
+    this.onSound('shuffle', ...span(SHUFFLE.second));
   }
 
   /** The row lies ready. With `mine` the yellow card follows the player's finger; if not it hovers. */
@@ -113,8 +113,8 @@ export class Pile {
     const { x, lift } = this.card || { x: 0, lift: 1 };
     this._start({ name: 'cutting', length, at, x, lift });
     this.onSound('cut', lift > 0.5 ? CUT.drop[1] * length * 0.6 : 0);
-    this.onSound('place', CUT.over[1] * length * 0.96);
-    this.onSound('flip', CUT.plant[1] * length * 0.92);
+    this.onSound('cut-down', CUT.over[1] * length * 0.96);
+    this.onSound('card-turn', CUT.plant[1] * length * 0.92);
     this.onSound('card', mix(...CUT.away, 0.55) * length);
   }
 
