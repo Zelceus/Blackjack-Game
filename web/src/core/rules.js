@@ -20,6 +20,14 @@ export const RULES = Object.freeze({
 // These are the standard six-deck Match the Dealer payouts.
 export const MATCH_OFFSUIT = 4;
 export const MATCH_SUITED = 11;
+/** Every way a Match bet can win, and `once` in how many hands it comes up, from a full shoe. */
+export const MATCHES = Object.freeze([
+  { name: '1 card, same rank', offsuit: 1, suited: 0, once: 9.3 },
+  { name: '2 cards, same rank', offsuit: 2, suited: 0, once: 315 },
+  { name: '1 card, rank and suit', offsuit: 0, suited: 1, once: 33 },
+  { name: '1 of each', offsuit: 1, suited: 1, once: 536 },
+  { name: '2 cards, rank and suit', offsuit: 0, suited: 2, once: 4821 },
+].map((x) => Object.freeze({ ...x, pays: x.offsuit * MATCH_OFFSUIT + x.suited * MATCH_SUITED })));
 // "Tie": the player's hand finishes level with the house.
 export const TIE_PAYS = 10;
 
@@ -27,12 +35,12 @@ export const TIE_PAYS = 10;
 // two of them, the house's face-up card can make it three. Only the best line pays. These are the
 // fixed payouts casinos post for the bet at a six-deck table.
 export const SEVENS = Object.freeze([
-  { name: 'One 7', pays: 2 },
-  { name: 'Two 7s', pays: 40 },
-  { name: 'Three 7s', pays: 500 },
-  { name: 'Three 7s, same color', pays: 1000 },
-  { name: 'Three 7s, same suit', pays: 2000 },
-  { name: 'Three 7s of diamonds', pays: 5000 },
+  { name: 'One 7', pays: 2, once: 7 },
+  { name: 'Two 7s', pays: 40, once: 189 },
+  { name: 'Three 7s', pays: 500, once: 3165 },
+  { name: 'Three 7s, same color', pays: 1000, once: 13926 },
+  { name: 'Three 7s, same suit', pays: 2000, once: 83555 },
+  { name: 'Three 7s of diamonds', pays: 5000, once: 250666 },
 ].map(Object.freeze));
 
 export const isSeven = (c) => c >= 0 && rankOf(c) === 6;
@@ -132,6 +140,9 @@ const commas = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 /** "5,000 to 1" */
 export const odds = (pays) => `${commas(pays)} to 1`;
+
+/** "1 in 3,165": how often something comes up. */
+export const chanceOf = (once) => `1 in ${once < 1000 ? once : commas(once)}`;
 
 /** Money in few characters, for tight spots: $950, $12.5K, $5.01M. Rounded down, so never flattering. */
 export function shortMoney(cents) {

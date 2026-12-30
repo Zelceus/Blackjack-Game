@@ -2,7 +2,7 @@ import { CHIPS } from '../core/rules.js';
 
 // Shared drawings, referenced with <use>. Suits and symbols are drawn rather than typed because
 // phones replace the text versions with emoji.
-const SUITS = {
+export const SUIT_SHAPES = {
   spade: 'M50 4C38 24 8 40 8 64c0 14 10 22 21 22 7 0 13-3 17-8-1 8-5 14-12 18h32c-7-4-11-10-12-18 4 5 10 8 17 8 11 0 21-8 21-22C92 40 62 24 50 4z',
   heart: 'M50 94C44 82 6 60 6 32 6 16 17 7 29 7c9 0 17 5 21 14C54 12 62 7 71 7c12 0 23 9 23 25 0 28-38 50-44 62z',
   diamond: 'M50 3C60 22 72 38 87 50 72 62 60 78 50 97 40 78 28 62 13 50 28 38 40 22 50 3z',
@@ -39,6 +39,8 @@ function chip(value) {
 const ICONS = `
   <symbol id="i-lock" viewBox="0 0 24 24"><path fill="currentColor" d="M7 10V8a5 5 0 0 1 10 0v2h1.5A1.5 1.5 0 0 1 20 11.5v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5v-8A1.5 1.5 0 0 1 5.500 10H7zm2.200 0h5.600V8a2.800 2.800 0 0 0-5.600 0v2z"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path fill="currentColor" d="M4 6h16v2.400H4zM4 10.800h16v2.400H4zM4 15.600h16V18H4z"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5.500 4.500v-15L7 9z"/><path fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" d="M15.500 9a4.200 4.200 0 0 1 0 6M18.200 6.200a8.200 8.200 0 0 1 0 11.600"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5.500 4.500v-15L7 9z"/><path fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" d="M16 9.500l5 5M21 9.500l-5 5"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M5 12.500l4.500 4.500L19 7.500"/></symbol>
   <symbol id="i-inf" viewBox="0 0 40 20"><path fill="none" stroke="currentColor" stroke-width="3.400" d="M20 10C16 4.500 13 3 9.800 3a7 7 0 0 0 0 14c3.200 0 6.200-1.500 10.200-7zm0 0c4 5.500 7 7 10.200 7a7 7 0 0 0 0-14C27 3 24 4.500 20 10z"/></symbol>
   <symbol id="i-flame" viewBox="0 0 48 64"><path fill="currentColor" d="M25 2c3 11-4 16-9 23C10 33 6 38 6 45c0 10 8 17 18 17s18-7 18-18c0-8-4-13-7-19-1 5-3 8-6 10 2-12 1-24-4-33zM24 58c-5 0-9-4-9-9 0-6 6-9 8-16 5 4 10 10 10 16 0 5-4 9-9 9z"/></symbol>`;
@@ -48,7 +50,7 @@ export function installArt() {
   holder.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
   holder.setAttribute('aria-hidden', 'true');
   holder.innerHTML = `<svg width="0" height="0">
-    ${Object.keys(SUITS).map((k) => `<symbol id="s-${k}" viewBox="0 0 100 100"><path fill="currentColor" d="${SUITS[k]}"/></symbol>`).join('')}
+    ${Object.keys(SUIT_SHAPES).map((k) => `<symbol id="s-${k}" viewBox="0 0 100 100"><path fill="currentColor" d="${SUIT_SHAPES[k]}"/></symbol>`).join('')}
     ${CHIPS.map(chip).join('')}
     ${ICONS}
   </svg>`;

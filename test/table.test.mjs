@@ -237,6 +237,35 @@ test('the 7s side bet is paid on the first two cards and the house\u2019s face-u
   assert.equal(all.seat.net, 2200 + 200000 + 1000);
 });
 
+test('three 7s get time for a celebration, at any dealing speed, and nobody waits that long for less', async () => {
+  const pause = async (deal, kind, speed) => {
+    const clock = new VirtualClock();
+    let [from, to] = [null, null];
+    const table = new Table({
+      seats: [{ name: 'You', kind: 'human' }, { kind }],
+      options: { ...DEFAULT_OPTIONS, blazing: true, speed },
+      clock,
+      random: rng(1),
+      shoe: new RiggedShoe(cards(deal)),
+      onChange: (t) => {
+        if (from === null && t.seats.some((s) => s.sevensNet !== null)) from = clock.now();
+        else if (from !== null && to === null) to = clock.now();
+        queueMicrotask(() => {
+          t.seats.forEach((s, i) => { if (t.phase === 'bet' && s.kind === 'human' && !s.ready) t.ready(i, { bet: 1000, sevens: i === 1 || kind === 'cpu' ? 0 : 500 }); });
+        });
+      },
+    });
+    if (kind === 'cpu') Object.assign(table.seats[1].profile, { sideRate: 1 });
+    table.start();
+    await runUntil(clock, () => to !== null);
+    table.stop();
+    return to - from;
+  };
+  for (const speed of ['relaxed', 'normal', 'fast']) assert.equal(await pause('7h 9s 10h 7d 9d 7s 5c 5d 5h 5s', 'human', speed), 5400, speed);
+  assert.equal(await pause('7h 9s 10h 7d 9d 8s 5c 5d 5h 5s', 'human', 'fast'), 2600 * 0.6, 'two 7s');
+  assert.equal(await pause('9s 7h 10h 9d 7d 7s 5c 5d 5h 5s', 'cpu', 'normal'), 2600, 'a CPU has no need for it');
+});
+
 test('without Blazing Blackjack there is no 7s bet, whatever anyone asks for', async () => {
   const r = await solo('7s 10h 7d 8s', { bets: { bet: 1000, sevens: 500 }, moves: ['stand'] });
   assert.equal(r.seat.sevens, 0);

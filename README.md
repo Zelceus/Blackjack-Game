@@ -30,7 +30,9 @@ Then build the app again, as below. Good places to start:
 - `web/src/ui/fire.js`: the flames around a 7s bet
 - `web/src/ui/layout.js`: where everything sits, on the table and up close
 - `web/src/ui/pile.js`: the shuffle and the cut
-- `web/src/ui/sound.js`: which sound plays when, and how loud
+- `web/src/ui/sound.js`: how loud every sound is, and the music
+- `web/src/ui/themes.js`: the card styles, each a small painter with its own colors
+- `web/src/ui/party.js`: the celebration for three 7s
 - `web/src/net/site.js`: the address of the web copy, for invite links
 - `web/style.css`: colors and sizes
 
@@ -43,7 +45,7 @@ sudo apt install aapt apksigner zipalign dalvik-exchange default-jdk-headless zi
 PLATFORM=/path/to/android-35/android.jar RESLIB=/path/to/android-34/android.jar android/build-apk.sh
 ```
 
-The two `android.jar` files come with the Android SDK, in its `platforms` folder. The result is `out/BlazinBlackjack.apk`. This is version 1.3.1. For the next update, put `VERSION_CODE=6 VERSION_NAME=1.4` in front, and raise the numbers each time.
+The two `android.jar` files come with the Android SDK, in its `platforms` folder. The result is `out/BlazinBlackjack.apk`. This is version 1.4. For the next update, put `VERSION_CODE=7 VERSION_NAME=1.5` in front, and raise the numbers each time.
 
 Phones can only share a table when they run the same version of the app. If you change what they send each other, raise `PROTOCOL` in `web/src/net/advert.js` too, so that older versions are turned away with a clear message.
 
@@ -53,10 +55,10 @@ Phones can only share a table when they run the same version of the app. If you 
 
 ## Sounds
 
-All sounds and music were made with [Mirelo](https://mirelo.ai). `art/mirelo-sounds.mp3` is the recording with every take in it, and `tools/sounds.py` cuts it into `web/sounds`, one file for each sound. The build packs those into the game:
+All sounds and music were made with [Mirelo](https://mirelo.ai). `art/mirelo-sounds.mp3` and `art/mirelo-sounds-2.mp3` are the recordings with every take in them, and `tools/sounds.py` cuts them into `web/sounds`, one file for each sound. The build packs those into the game:
 
 ```
-python3 tools/sounds.py art/mirelo-sounds.mp3      (needs Python with numpy, and ffmpeg)
+python3 tools/sounds.py art/mirelo-sounds.mp3 art/mirelo-sounds-2.mp3      (needs Python with numpy, and ffmpeg)
 ```
 
 To replace one sound, put another MP3 in its place in `web/sounds` and put its length in `web/sounds/index.js`. The times of every cut are at the top of the script.

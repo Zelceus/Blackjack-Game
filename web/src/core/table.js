@@ -35,6 +35,7 @@ export const PACE = {
   sideBets: 1100,
   sevensWin: 1500,
   sevensBigWin: 2600,
+  sevensParty: 5400, // three 7s for a person: time for the celebration, at any dealing speed
   peek: 1000,
   noBlackjack: 700,
   beforeTurn: 260,
@@ -372,6 +373,7 @@ export class Table {
     // Match and the 7s bet are decided as soon as the house's face-up card is down.
     const up = this.house.cards[1].c;
     let pause = 0;
+    let party = false;
     for (const s of playing) {
       const [first, second] = codes(s.hands[0].cards);
       if (s.match > 0) {
@@ -382,6 +384,7 @@ export class Table {
         const line = sevensLine(first, second, up);
         s.sevensNet = this._settleSide(s, s.sevens, line ? line.pays : 0);
         pause = Math.max(pause, !line ? PACE.sideBets : line === SEVENS[0] ? PACE.sevensWin : PACE.sevensBigWin);
+        if (line && SEVENS.indexOf(line) > 1 && s.kind === 'human') party = true;
       }
     }
     for (const s of playing) {
@@ -389,7 +392,8 @@ export class Table {
       if (isNatural(codes(h.cards))) h.done = true;
     }
     this._changed();
-    if (pause) await this._sleep(pause);
+    if (party) await this._wait(PACE.sevensParty, false);
+    else if (pause) await this._sleep(pause);
   }
 
   /** Pays or takes a side bet at `pays` to 1 (0 means it lost). Returns what the seat won or lost. */

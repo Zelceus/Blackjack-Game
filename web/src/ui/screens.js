@@ -1,9 +1,12 @@
 import { RANKS, SUITS, isRed, rankOf, suitOf } from '../core/cards.js';
-import { MATCH_OFFSUIT, MATCH_SUITED, RULES, SEVENS, TIE_PAYS, odds } from '../core/rules.js';
+import { MATCHES, RULES, SEVENS, TIE_PAYS, chanceOf, odds } from '../core/rules.js';
 import { sameVersion } from '../net/advert.js';
 import { CODE_LENGTH, spokenCode, tidyCode } from '../net/online.js';
 import { button, h, text, toggle, use } from './dom.js';
 import { checkbox, choice, describeOptions, gameOptions } from './options.js';
+import { skins, wear } from './skins.js';
+import { sound } from './sound.js';
+import { THEMES } from './themes.js';
 
 /** The printed betting circles double as the big choices on the menus. */
 function circle(title, note, onTap) {
@@ -11,6 +14,7 @@ function circle(title, note, onTap) {
   const b = button('circle', null, () => {
     if (b.classList.contains('picked')) return;
     b.classList.add('picked');
+    sound.play('chip', { after: 110 });
     // Let the chip land before moving on.
     setTimeout(() => { b.classList.remove('picked'); onTap(); }, 210);
   });
@@ -21,15 +25,46 @@ function circle(title, note, onTap) {
 const rail = (left, right, centre) => h('div', { class: 'rail menu-rail' },
   h('div', { class: 'left' }, left), h('div', { class: 'centre' }, centre), h('div', { class: 'right' }, right));
 
-function bigCard(c) {
+function bigCard(c, up = true) {
   const suit = `s-${SUITS[suitOf(c)]}`;
-  return h('div', { class: 'card up' }, h('div', { class: 'inner' },
+  return h('div', { class: `card${up ? ' up' : ''}` }, h('div', { class: 'inner' },
     h('div', { class: `face${isRed(c) ? ' red' : ''}` },
       h('div', { class: 'corner-mark' }, h('b', {}, RANKS[rankOf(c)]), use(suit, 'pip')), use(suit, 'big-pip')),
     h('div', { class: 'card-back' })));
 }
 
-export function homeScreen({ onSolo, onMulti, onRules }) {
+/** Two cards that show a card style: its back, and a face. */
+function miniCards(theme) {
+  const el = h('span', { class: 'mini', 'aria-hidden': 'true' }, bigCard(0, false), bigCard(32)); // the seven of diamonds
+  if (theme) wear(el, theme);
+  for (const card of el.children) skins.dress(card, { near: true, theme });
+  return el;
+}
+
+/** The button that says which card style is on. */
+export function styleButton(onTap) {
+  const b = button('act style-now', null, onTap);
+  b.append(miniCards(null), h('span', {}, 'Card style', h('b', {}, skins.theme.name)));
+  return b;
+}
+
+/** All card styles to pick from. What is picked is on every card at once, on this phone only. */
+export function stylePicker(onPick) {
+  const about = h('span', { class: 'styles-about' });
+  const tiles = THEMES.map((theme) => {
+    const b = button('style', null, () => { onPick(theme.id); show(); }, { role: 'radio', 'aria-label': `${theme.name}: ${theme.about}` });
+    b.append(miniCards(theme), h('b', {}, theme.name));
+    return b;
+  });
+  const show = () => {
+    text(about, `${skins.theme.name}: ${skins.theme.about.charAt(0).toLowerCase()}${skins.theme.about.slice(1)}`);
+    tiles.forEach((b, i) => { const on = THEMES[i] === skins.theme; toggle(b, 'on', on); b.setAttribute('aria-checked', String(on)); });
+  };
+  show();
+  return { body: h('div', { class: 'styles', role: 'radiogroup', 'aria-label': 'Card style' }, tiles), about };
+}
+
+export function homeScreen({ onSolo, onMulti, onRules, onSound, onStyles }) {
   const cards = [bigCard(0), bigCard(23)]; // ace of spades, jack of hearts
   const hero = h('div', { class: 'hero-cards', 'aria-hidden': 'true' }, cards);
   const el = h('div', { class: 'home' }, h('h1', { class: 'sr' }, 'Blazin\u2019 Blackjack'),
@@ -38,10 +73,11 @@ export function homeScreen({ onSolo, onMulti, onRules }) {
   cards.forEach((c, i) => {
     c.classList.add('waiting');
     c.classList.remove('up');
-    setTimeout(() => c.classList.remove('waiting'), 260 + i * 260);
-    setTimeout(() => c.classList.add('up'), 330 + i * 260);
+    skins.dress(c, { near: true });
+    setTimeout(() => { if (c.isConnected) sound.play('card'); c.classList.remove('waiting'); }, 260 + i * 260);
+    setTimeout(() => { if (c.isConnected) sound.play('card-turn', { after: 60 }); c.classList.add('up'); skins.wake(); }, 330 + i * 260);
   });
-  return { el, felt: 'home', rail: rail(null, null, button('plain', 'Rules and payouts', onRules)) };
+  return { el, felt: 'home', rail: rail([button('plain', 'Sound', onSound), button('plain', 'Card styles', onStyles)], button('plain', 'Rules and payouts', onRules)) };
 }
 
 export function soloScreen({ options, onChange, onBack, onStart }) {
@@ -76,6 +112,7 @@ export function connectScreen({ online, onBack, onHost, onJoin }) {
 /** One row for every seat, always: people first, then open seats, then CPUs for anything above the player limit. */
 function playerList(onRemove) {
   const el = h('ol', { class: 'players' });
+  let people = 0;
   const draw = (lobby, me) => {
     const rows = [];
     for (let i = 0; i < RULES.seats; i++) {
@@ -91,6 +128,8 @@ function playerList(onRemove) {
       }
     }
     el.replaceChildren(...rows);
+    if (people && lobby.players.length > people) sound.play('ding'); // somebody came in
+    people = lobby.players.length;
   };
   return { el, draw };
 }
@@ -257,15 +296,14 @@ export function rulesBody() {
         h('li', {}, 'Play money only.'))),
     h('section', {}, h('h3', {}, 'Match'),
       h('p', {}, 'Your first two cards against the house\u2019s face-up card.'),
-      table([['One card, same rank', `${MATCH_OFFSUIT} to 1`], ['Two cards, same rank', `${MATCH_OFFSUIT * 2} to 1`], ['One card, rank and suit', `${MATCH_SUITED} to 1`],
-        ['One of each', `${MATCH_SUITED + MATCH_OFFSUIT} to 1`], ['Two cards, rank and suit', `${MATCH_SUITED * 2} to 1`]]),
+      table(MATCHES.map((x) => [x.name, odds(x.pays), chanceOf(x.once)]), ['', 'Pays', 'Comes up']),
       h('h3', {}, 'Tie'),
-      h('p', {}, 'Your hand finishes level with the house. If you split, it rides on your first hand.')),
+      h('p', {}, `Your hand finishes level with the house: ${odds(TIE_PAYS)}, about 1 hand in 12. If you split, it rides on your first hand.`)),
     h('section', {}, h('h3', {}, 'Payouts'),
       table([['Winning hand', '1 to 1', '0.4%'], ['Blackjack', '3 to 2', ''], ['Tie', `${TIE_PAYS} to 1`, '5.3%'], ['Match', 'see left', '4.1%'], ['7s', 'see below', '8.2%'], ['Insurance', '2 to 1', '7.4%']], ['Bet', 'Pays', 'House edge']),
       h('p', { class: 'small' }, 'House edge is what the house keeps from each bet on average, for a player who follows the strategy chart.')),
     h('section', { class: 'sevens' },
       h('div', {}, h('h3', {}, use('i-flame'), '7s, in Blazing Blackjack'),
         h('p', {}, 'Tick Blazing Blackjack before a game to add this bet. It needs a 7 in your first two cards. If both are 7s, the house\u2019s face-up card can make it three. Only the best line pays, right after the deal.')),
-      table(SEVENS.slice(0, 3).map((l) => [l.name, odds(l.pays)])), table(SEVENS.slice(3).map((l) => [l.name, odds(l.pays)]))));
+      table(SEVENS.map((l) => [l.name, odds(l.pays), chanceOf(l.once)]), ['', 'Pays', 'Comes up'])));
 }

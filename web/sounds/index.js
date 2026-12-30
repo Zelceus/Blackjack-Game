@@ -27,8 +27,32 @@ import cutdown1 from './cut-down-1.mp3';
 import shuffle1 from './shuffle-1.mp3';
 import shuffle2 from './shuffle-2.mp3';
 import shuffle3 from './shuffle-3.mp3';
+import whoosh1 from './whoosh-1.mp3';
+import whoosh2 from './whoosh-2.mp3';
+import tick1 from './tick-1.mp3';
+import ding1 from './ding-1.mp3';
+import win1 from './win-1.mp3';
+import win2 from './win-2.mp3';
+import lose1 from './lose-1.mp3';
+import lose2 from './lose-2.mp3';
+import shimmer1 from './shimmer-1.mp3';
+import shimmer2 from './shimmer-2.mp3';
+import blackjack1 from './blackjack-1.mp3';
+import blackjack2 from './blackjack-2.mp3';
+import noway1 from './no-way-1.mp3';
+import noway2 from './no-way-2.mp3';
+import whoa1_1 from './whoa-1-1.mp3';
+import whoa1_2 from './whoa-1-2.mp3';
+import whoa2_1 from './whoa-2-1.mp3';
+import whoa2_2 from './whoa-2-2.mp3';
+import whoa3_1 from './whoa-3-1.mp3';
+import whoa3_2 from './whoa-3-2.mp3';
+import cheer1 from './cheer-1.mp3';
+import count1 from './count-1.mp3';
+import fanfare1 from './fanfare-1.mp3';
 import opening from './opening-tune.mp3';
 import lounge from './lounge-music.mp3';
+import menu from './menu-music.mp3';
 
 export const EFFECTS = {
   'button-pop': [[buttonpop1, 0.1890], [buttonpop2, 0.1510], [buttonpop3, 0.2500], [buttonpop4, 0.1660]],
@@ -40,6 +64,21 @@ export const EFFECTS = {
   'cut': [[cut1, 0.1900], [cut2, 0.2700], [cut3, 0.1600]],
   'cut-down': [[cutdown1, 0.1850]],
   'shuffle': [[shuffle1, 0.9200], [shuffle2, 0.9200], [shuffle3, 0.9200]],
+  'whoosh': [[whoosh1, 0.5600], [whoosh2, 0.6000]],
+  'tick': [[tick1, 0.0739]],
+  'ding': [[ding1, 0.8153]],
+  'win': [[win1, 1.0927], [win2, 0.4514]],
+  'lose': [[lose1, 0.4249], [lose2, 0.5673]],
+  'shimmer': [[shimmer1, 1.3732], [shimmer2, 0.5964]],
+  'blackjack': [[blackjack1, 1.4687], [blackjack2, 1.3909]],
+  'no-way': [[noway1, 2.5424], [noway2, 2.5424]],
+  'whoa-1': [[whoa1_1, 0.9742], [whoa1_2, 0.9044]],
+  'whoa-2': [[whoa2_1, 0.9774], [whoa2_2, 0.9474]],
+  'whoa-3': [[whoa3_1, 2.0228], [whoa3_2, 2.1210]],
+  'cheer': [[cheer1, 5.2000]],
+  'count': [[count1, 4.4000]],
+  'fanfare': [[fanfare1, 6.2000]],
 };
 export const OPENING = [opening, 8.6000];
 export const LOUNGE = [lounge, 77.6000];
+export const MENU = [menu, 57.8000];

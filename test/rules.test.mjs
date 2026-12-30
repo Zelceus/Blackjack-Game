@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handTotal, Shoe, valueOf } from '../web/src/core/cards.js';
 import {
-  SEVENS, formatMoney, houseMustDraw, isNatural, legalMoves, matchCount, odds, sanitizeBets, settleHand, sevensLine, shortMoney,
+  MATCHES, RULES, SEVENS, formatMoney, houseMustDraw, isNatural, legalMoves, matchCount, odds, sanitizeBets, settleHand, sevensLine, shortMoney,
 } from '../web/src/core/rules.js';
 import { CHART, HOUSE_COLUMNS, bestMove, chartLetter } from '../web/src/core/strategy.js';
 import { card, cards, rng } from './helpers.mjs';
@@ -251,4 +251,30 @@ test('odds and short amounts of money', () => {
   assert.equal(odds(5000), '5,000 to 1');
   const cases = [[0, '$0'], [95050, '$950'], [999999, '$9,999'], [1000000, '$10K'], [1250099, '$12.5K'], [99999950, '$999.9K'], [100000000, '$1M'], [501234550, '$5.01M'], [-1000000, '\u2212$10K']];
   for (const [cents, words] of cases) assert.equal(shortMoney(cents), words);
+});
+
+test('the printed chances of the side bets are right, from a full shoe', () => {
+  const left = Array(52).fill(RULES.decks);
+  const ways = { match: MATCHES.map(() => 0), sevens: SEVENS.map(() => 0) };
+  const all = 312 * 311 * 310;
+  // Every first card, second card and face-up card of the house there can be.
+  for (let a = 0; a < 52; a++) {
+    const na = left[a]--;
+    for (let b = 0; b < 52; b++) {
+      const nb = left[b]--;
+      for (let up = 0; up < 52; up++) {
+        const n = na * nb * left[up];
+        const line = sevensLine(a, b, up);
+        if (line) ways.sevens[SEVENS.indexOf(line)] += n;
+        const m = matchCount(a, b, up);
+        const k = MATCHES.findIndex((x) => x.offsuit === m.offsuit && x.suited === m.suited);
+        if (k >= 0) { ways.match[k] += n; assert.equal(MATCHES[k].pays, m.pays); }
+      }
+      left[b]++;
+    }
+    left[a]++;
+  }
+  const near = (once, n) => assert.ok(Math.abs(once - all / n) <= Math.max(0.5, once * 0.005), `1 in ${once}, really 1 in ${all / n}`);
+  SEVENS.forEach((x, i) => near(x.once, ways.sevens[i]));
+  MATCHES.forEach((x, i) => near(x.once, ways.match[i]));
 });

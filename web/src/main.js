@@ -10,12 +10,13 @@ import { OnlineRadio, spokenCode } from './net/online.js';
 import { canInvite, copyText, inviteLink, invitedTo } from './net/site.js';
 import { installArt } from './ui/art.js';
 import { Dialogs, Toasts } from './ui/dialogs.js';
-import { button, h } from './ui/dom.js';
+import { button, h, toggle, use } from './ui/dom.js';
 import { drawFelt } from './ui/felt.js';
 import { computeLayout } from './ui/layout.js';
-import { connectScreen, homeScreen, hostScreen, joinScreen, lobbyScreen, multiScreen, rulesBody, soloScreen } from './ui/screens.js';
-import { checkbox } from './ui/options.js';
-import { sound } from './ui/sound.js';
+import { connectScreen, homeScreen, hostScreen, joinScreen, lobbyScreen, multiScreen, rulesBody, soloScreen, styleButton, stylePicker } from './ui/screens.js';
+import { slider } from './ui/options.js';
+import { skins } from './ui/skins.js';
+import { VOLUME, sound } from './ui/sound.js';
 import { TableScreen } from './ui/table.js';
 
 const STORE = 'blazin-blackjack';
@@ -73,6 +74,8 @@ class App {
     this.saved = this._load();
     this.sound = sound;
     sound.set(this.saved.sound);
+    this.skins = skins;
+    skins.use(this.saved.style);
     this.screen = null;
     this.session = null; // the host or client session, if there is one
     this.solo = null; // { table, clock }
@@ -90,6 +93,8 @@ class App {
     this.root.addEventListener('click', (e) => this._tapped(e), true);
     window.addEventListener('online', () => this.internet.wake());
     window.addEventListener('hashchange', () => this._invited());
+    // The apps may make sound from the start; a web page has to wait for the first tap.
+    if (this.native.available) sound.wake();
     this.home();
     this.native.post({ c: 'hello' });
     this._invited();
@@ -105,6 +110,8 @@ class App {
       for (const k of Object.keys(out)) if (o && typeof o[k] === typeof out[k]) out[k] = o[k];
       return out;
     };
+    // Until version 1.3 the music and the effects could only be on or off.
+    const volume = (key) => { const v = s.sound && s.sound[key]; return typeof v === 'number' && v >= 0 && v <= 1 ? v : v === false ? 0 : VOLUME[key]; };
     return {
       slid: Boolean(s.slid), // has found out that a bet can be slid off the table
       name: typeof s.name === 'string' ? s.name.slice(0, 12) : '',
@@ -113,7 +120,8 @@ class App {
       // Before version 1.2 a table had four seats, so a saved 4 was only the most there was.
       room: { name: (s.room && String(s.room.name || '').slice(0, 16)) || '', max: (s.six && s.room && Number(s.room.max)) || RULES.seats, listed: !(s.room && s.room.listed === false) },
       six: true,
-      sound: { music: !(s.sound && s.sound.music === false), effects: !(s.sound && s.sound.effects === false) },
+      sound: { music: volume('music'), effects: volume('effects'), muted: Boolean(s.sound && s.sound.muted) },
+      style: String(s.style || 'classic'), // of the cards, and only on this phone
     };
   }
 
@@ -123,25 +131,58 @@ class App {
 
   // ---------------------------------------------------------------- sound
 
-  /** Every button pops, except on the main menu, and except those that make a sound of their own. */
+  /** Every button pops, except those that make a sound of their own. */
   _tapped(e) {
     sound.wake();
     const b = e.target.closest && e.target.closest('button');
-    if (!b || b.disabled || (this.screen && this.screen.felt === 'home')) return;
-    if (b.classList.contains('chip') || b.classList.contains('cut-it') || b.slid) return;
+    if (!b || b.disabled) return;
+    if (b.classList.contains('chip') || b.classList.contains('cut-it') || b.classList.contains('style') || b.slid) return;
     sound.play('button-pop');
   }
 
-  /** The two switches in the menu at the table. */
-  _soundSwitches() {
+  /** The two volume sliders and the button that mutes everything, for the menus. */
+  _volume() {
+    const { saved } = this;
+    const el = h('div', { class: 'volume' });
     const change = (patch) => {
-      Object.assign(this.saved.sound, patch);
-      this._save();
+      Object.assign(saved.sound, patch);
       sound.set(patch);
+      show();
     };
-    return h('div', { class: 'switches' },
-      checkbox('Music', null, this.saved.sound.music, (on) => change({ music: on })).el,
-      checkbox('Sound effects', null, this.saved.sound.effects, (on) => change({ effects: on })).el);
+    // Whoever moves a slider wants to hear something, so that ends the mute.
+    const row = (label, key, done) => slider(label, saved.sound[key], (v) => change({ [key]: v, muted: false }), () => { this._save(); if (done) done(); });
+    const mute = button('act mute', null, () => {
+      const was = saved.sound.muted;
+      change({ muted: !was });
+      this._save();
+      if (was) sound.play('button-pop');
+    });
+    const show = () => {
+      const { muted } = saved.sound;
+      toggle(el, 'muted', muted);
+      toggle(mute, 'on', muted);
+      mute.setAttribute('aria-pressed', String(muted));
+      mute.replaceChildren(use(muted ? 'i-mute' : 'i-sound'), muted ? 'Unmute' : 'Mute all');
+    };
+    el.append(row('Music', 'music').el, row('Effects', 'effects', () => sound.play('chips')).el, mute);
+    show();
+    return el;
+  }
+
+  soundMenu() {
+    this.dialogs.open({ title: 'Sound', body: this._volume(), onDismiss: () => {}, actions: [{ label: 'Done', look: 'main' }] });
+  }
+
+  /** Card styles can be changed at any moment, also in the middle of a hand. Nobody else sees it. */
+  styles() {
+    const { body, about } = stylePicker((id) => {
+      if (id === this.saved.style) return;
+      this.saved.style = id;
+      this._save();
+      skins.use(id);
+      sound.play('shimmer');
+    });
+    this.dialogs.open({ title: 'Card style', body, aside: about, wide: true, onDismiss: () => {}, actions: [{ label: 'Done', look: 'main' }] });
   }
 
   // ---------------------------------------------------------------- frame
@@ -150,9 +191,12 @@ class App {
     if (this.screen && this.screen.destroy) this.screen.destroy();
     this.dialogs.close();
     this.screen = screen;
-    if (!(screen instanceof TableScreen)) sound.stopMusic();
+    if (!(screen instanceof TableScreen)) sound.menuMusic();
     this.stage.replaceChildren(screen.el);
     this.railHolder.replaceChildren(...(screen.rail ? [screen.rail] : []));
+    // The sound and the card styles are within reach on every screen; at the table they are in its menu.
+    const middle = screen.rail && !(screen instanceof TableScreen) && screen.felt !== 'home' && screen.rail.querySelector('.centre');
+    if (middle) middle.replaceChildren(button('plain', 'Sound', () => this.soundMenu()), button('plain', 'Card styles', () => this.styles()));
     this.feltKey = '';
     this.fit();
   }
@@ -257,7 +301,7 @@ class App {
   home() {
     if (this.unprepare) this.unprepare();
     this.awake(false);
-    this.show(homeScreen({ onSolo: () => this.soloSetup(), onMulti: () => this.multi(), onRules: () => this.rules() }));
+    this.show(homeScreen({ onSolo: () => this.soloSetup(), onMulti: () => this.multi(), onRules: () => this.rules(), onSound: () => this.soundMenu(), onStyles: () => this.styles() }));
   }
 
   rules() {
@@ -351,8 +395,15 @@ class App {
     } else {
       actions.push({ label: 'Leave the table', look: 'stop', run: () => this.leaveSolo() });
     }
-    const d = this.dialogs.open({ title: 'Menu', body: this._soundSwitches(), onDismiss: () => {}, actions });
-    d.box.classList.add('stackrow');
+    const go = (run) => () => { d.close(); if (run) run(); };
+    const d = this.dialogs.open({
+      title: 'Menu',
+      onDismiss: () => {},
+      body: h('div', { class: 'menu-cols' },
+        h('div', {}, this._volume(), styleButton(go(() => this.styles()))),
+        h('div', {}, actions.map((a) => button(`act ${a.look || ''}`, a.label, go(a.run))))),
+    });
+    d.box.classList.add('table-menu');
   }
 
   leaveSolo() {

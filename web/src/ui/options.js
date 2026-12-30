@@ -1,5 +1,5 @@
 import { SEVENS, formatMoney, odds } from '../core/rules.js';
-import { button, h, toggle, use } from './dom.js';
+import { button, h, text, toggle, use } from './dom.js';
 
 let serial = 0;
 
@@ -33,6 +33,18 @@ export function checkbox(label, note, value, onChange, icon) {
   const set = (v) => { b.on = Boolean(v); toggle(b, 'on', b.on); b.setAttribute('aria-checked', String(b.on)); };
   set(value);
   return { el: b, set };
+}
+
+/** A volume slider from 0 to 100. `onDone` is called when the finger lets go. */
+export function slider(label, value, onChange, onDone) {
+  const input = h('input', { type: 'range', min: '0', max: '100', step: '1', 'aria-label': label });
+  const out = h('output', {});
+  const show = () => { input.style.setProperty('--full', `${input.value}%`); text(out, `${input.value}%`); };
+  const set = (v) => { input.value = String(Math.round(v * 100)); show(); };
+  input.addEventListener('input', () => { show(); onChange(Number(input.value) / 100); });
+  input.addEventListener('change', () => onDone && onDone());
+  set(value);
+  return { el: h('label', { class: 'slider' }, h('span', {}, label), input, out), input, set };
 }
 
 const MONEY = [10000, 50000, 100000, 500000, 2500000];

@@ -1,5 +1,5 @@
 import { RANKS, SUITS, handTotal, isRed, rankOf, suitOf } from '../core/cards.js';
-import { CHIPS, RULES, SEVENS, formatMoney, isSeven, odds, sanitizeBets, shortMoney } from '../core/rules.js';
+import { CHIPS, MATCHES, RULES, SEVENS, TIE_PAYS, formatMoney, isSeven, odds, sanitizeBets, shortMoney } from '../core/rules.js';
 import { PACE, SPEEDS } from '../core/table.js';
 import { button, h, text, toggle, use } from './dom.js';
 import { chipsFor } from './art.js';
@@ -7,7 +7,9 @@ import { Actor } from './actor.js';
 import { drawFelt, ownSpots } from './felt.js';
 import { Fire } from './fire.js';
 import { SPOTS, atSeat, closeUpBet, closeUpCut, closeUpPlay, computeLayout, openArea, pilePlace, planHands, planHouse } from './layout.js';
+import { PARTY, Party } from './party.js';
 import { Pile } from './pile.js';
+import { skins } from './skins.js';
 import { sound } from './sound.js';
 import { StrategyChart } from './chart.js';
 
@@ -24,6 +26,8 @@ const faceUp = (cards) => cards.map((c) => c[0]).filter((c) => c >= 0);
 
 /** How long a card takes to reach its place and turn over, in milliseconds. */
 const LANDS = 340;
+/** How long after three 7s the celebration begins: once everyone has had time to see them. */
+const CHEERS = 650;
 
 const point = (x, y) => `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
 /** A place inside an Actor, in table units. */
@@ -103,13 +107,14 @@ export class TableScreen {
 
     this.seats = Array.from({ length: RULES.seats }, (_, i) => this._seat(i));
     this.chart = options.chart ? new StrategyChart() : null;
-    this.payCard = this.blazing ? this._payCard() : null;
+    this.payCard = this._payCard();
+    this.party = new Party();
     this.backEl = h('div', { class: 'far' }, this.feltEl, this.discardEl, this.fire && this.fire.el, this.stacksEl, this.cardsEl, this.shoeEl, this.shoeCount,
       this.labelsEl, this.farFlightsEl);
     this.purse = h('div', { class: 'purse' });
     this.strip = h('div', { class: 'strip' }, h('b', {}), h('span', {}, 'Hold a bet and slide it down to clear it'));
     this.el = h('div', { class: 'table' }, this.backEl, h('div', { class: 'near' }, this.housePiece.el, this.spotsPiece.el, this.handPiece.el, this.pilePiece.el),
-      this.payCard, this.purse, this.strip, this.flightsEl, this.menuButton, this.chart && this.chart.el);
+      this.payCard, this.purse, this.strip, this.flightsEl, this.menuButton, this.chart && this.chart.el, this.party.el);
     this.rail = this._rail();
     this.ticker = setInterval(() => this._tick(), 200);
   }
@@ -118,6 +123,8 @@ export class TableScreen {
     clearInterval(this.ticker);
     if (this.fire) { this.fire.stop(); this.ownFire.stop(); }
     this.pile.hide();
+    this._endParty();
+    skins.rest(false);
   }
 
   // ---------------------------------------------------------------- building
@@ -200,14 +207,19 @@ export class TableScreen {
       h('div', { class: 'centre' }, Object.values(this.modes)), this.right);
   }
 
-  /** What the 7s bet pays, shown in the middle of the empty table while chips are going on it. */
+  /** Everything the side bets can pay, beside the circles while chips are going on them. */
   _payCard() {
-    return h('div', { class: 'pay-card' },
-      h('p', {}, 'Your first two cards, then the house\u2019s face-up card'),
-      h('div', { class: 'lines' }, [SEVENS.slice(0, 3), SEVENS.slice(3)].map((half) => h('dl', {},
-        half.map((line) => h('div', {}, h('dt', {}, line.name), h('dd', {}, odds(line.pays))))))));
+    const line = (name, pays) => h('div', {}, h('dt', {}, name), h('dd', {}, odds(pays)));
+    const part = (key, name, words, columns) => h('section', { class: key },
+      h('h4', {}, key === 'sevens' ? use('i-flame') : null, name, h('span', {}, words)),
+      h('div', { class: 'lines' }, columns.map((list) => h('dl', {}, list))));
+    this.payParts = {
+      sevens: this.blazing ? part('sevens', SPOT_NAMES.sevens, 'Your first two cards, and the house\u2019s', [SEVENS.slice(0, 3), SEVENS.slice(3)].map((half) => half.map((x) => line(x.name, x.pays)))) : null,
+      match: part('match', SPOT_NAMES.match, 'Your first two against the house\u2019s', [[MATCHES[0], MATCHES[1], MATCHES[3]], [MATCHES[2], MATCHES[4]]].map((half) => half.map((x) => line(x.name, x.pays)))),
+      tie: part('tie', SPOT_NAMES.tie, 'You finish level with the house', [[line('Any tie', TIE_PAYS)]]),
+    };
+    return h('div', { class: 'pay-card' }, Object.values(this.payParts));
   }
-
 
   // ---------------------------------------------------------------- layout
 
@@ -264,7 +276,9 @@ export class TableScreen {
     if (this.fire) this._drawFire(view, before, still);
     this._drawSeats(view, before);
     this._drawRail(view);
+    if (!still && before && before !== view && before.round === view.round) this._hearHands(view, before);
     if (this.chart) this._drawChart(view);
+    skins.wake();
     this._tick();
   }
 
@@ -301,11 +315,12 @@ export class TableScreen {
     this.pilePiece.move(near.pile || pilePlace(l), glide);
     this.handWidth = near.seatW || l.seatWidth;
 
-    if (this.payCard) {
-      toggle(this.payCard, 'on', Boolean(near.card));
-      if (near.card) Object.assign(this.payCard.style, { left: `${near.card.x.toFixed(1)}px`, top: `${near.card.y.toFixed(1)}px` });
-      if (near.card) this.payCard.style.setProperty('--k', `${near.card.k}px`);
+    toggle(this.payCard, 'on', Boolean(near.card));
+    if (near.card) {
+      Object.assign(this.payCard.style, { left: `${near.card.x.toFixed(1)}px`, top: `${near.card.y.toFixed(1)}px` });
+      this.payCard.style.setProperty('--k', `${near.card.k}px`);
     }
+    toggle(this.payCard, 'one', Boolean(near.card && near.card.one));
     toggle(this.strip, 'on', zoom === 'bet');
     if (near.strip) Object.assign(this.strip.style, { left: `${area.cx.toFixed(1)}px`, top: `${near.strip.toFixed(1)}px` });
     toggle(this.purse, 'on', zoom === 'play' && area.wide);
@@ -316,6 +331,10 @@ export class TableScreen {
     toggle(this.el, 'close-up', Boolean(zoom));
     toggle(this.rail, 'close-up', Boolean(zoom));
     if (this.fire) this.fire.rest(Boolean(zoom)); // no point in moving flames behind the blur
+    skins.rest(Boolean(zoom));
+    skins.hold(520); // the change itself has to be smooth
+    if (!still) sound.play('whoosh', { gain: zoom ? 1 : 0.7 });
+    if (zoom) this._endParty(); // the game goes on
   }
 
   /** The shuffle, the cut, and what is left in the shoe. */
@@ -453,6 +472,7 @@ export class TableScreen {
       let node = this.cards.get(key);
       if (!node) {
         node = { el: this._newCard(), face: -2, home: w.home };
+        skins.dress(node.el, { near: Boolean(w.home) });
         node.el.style.transform = spot({ x: l.shoe.x - 14 * l.u, y: l.shoe.y + 6 * l.u, rot: l.shoe.rot - 90 }, 0.86, w.home);
         (w.home ? w.home.el : this.cardsEl).append(node.el);
         this.cards.set(key, node);
@@ -496,7 +516,9 @@ export class TableScreen {
     const face = el.querySelector('.face');
     const suit = `s-${SUITS[suitOf(c)]}`;
     toggle(face, 'red', isRed(c));
+    const skin = face.querySelector('.skin'); // the moving part of the card style stays
     face.replaceChildren(
+      ...(skin ? [skin] : []),
       h('div', { class: 'corner-mark' + (RANKS[rankOf(c)] === '10' ? ' ten' : '') }, h('b', {}, RANKS[rankOf(c)]), use(suit, 'pip')),
       use(suit, 'big-pip'),
     );
@@ -566,6 +588,7 @@ export class TableScreen {
         if (was[`${key}Net`] !== null || net === null) continue;
         settle(key, net, s[key]);
         this._pop(place(key), net, key === 'sevens' ? 45 : 24); // clear of the flames
+        if (net > 0 && i === this.seat && net < s[key] * SEVENS[2].pays) hear('win', 300, 0.85); // three 7s get a party of their own
       }
       s.hands.forEach((hand, n) => {
         const old = was.hands[n];
@@ -609,11 +632,74 @@ export class TableScreen {
         const big = s.sevensNet > s.sevens * SEVENS[0].pays;
         this._ring(i).flare(i, big ? 2.4 : 1.8, big ? 1900 : 700);
         const line = this._sevensLine(s);
+        if (line && SEVENS.indexOf(line) > 1) this._celebrate(i, line, s);
         if (big && line && i !== this.seat && this.onNotice) this.onNotice(`${s.name}: ${line.name.toLowerCase()}, ${signed(s.sevensNet)}`);
       }
       const dealt = view.phase === 'deal' && s.hands.length ? s.hands[0].cards.filter((c) => isSeven(c[0])).length : 0;
       this._ring(i).set(i, this._stakes(view, i).sevens > 0 ? 1 + dealt * 0.45 : 0);
     });
+  }
+
+  /** Three 7s! For this player the winnings count up; for anyone else at the table it's confetti and a cheer. */
+  _celebrate(i, line, s) {
+    const own = i === this.seat;
+    if (!own && (this.partyTimer || this.party.on)) return; // one party at a time, and this player's own comes first
+    this._endParty();
+    this.partyTimer = setTimeout(() => {
+      this.partyTimer = null;
+      if (!this.layout || this.zoom || document.hidden) return;
+      const l = this.layout;
+      this.party.start({
+        width: l.width, height: l.height, u: l.u, from: this._spotPlace(i, 'sevens'), title: line.name, cents: own ? s.sevensNet : 0, grand: line === SEVENS[SEVENS.length - 1],
+      });
+      sound.play('cheer', { gain: own ? 1 : 0.45 });
+      if (!own) return;
+      sound.quieter(PARTY.length / 1000);
+      sound.play('fanfare');
+      sound.play('count');
+    }, CHEERS);
+  }
+
+  _endParty() {
+    clearTimeout(this.partyTimer);
+    this.partyTimer = null;
+    if (!this.party.on) return;
+    this.party.stop();
+    sound.hush('fanfare', 'cheer', 'count');
+  }
+
+  /** What there is to say about the hands: 7s, blackjacks, and how the round ended for this player. */
+  _hearHands(view, before) {
+    const near = (i) => (i === this.seat ? 1 : 0.42); // the other players are further away
+    const wasUp = faceUp(before.house);
+    const up = faceUp(view.house);
+    view.seats.forEach((s, i) => {
+      const was = before.seats[i];
+      const hand = s.hands[0];
+      const old = was.hands[0];
+      if (!hand || !old) return;
+      const [cards, had] = [faceUp(hand.cards), faceUp(old.cards)];
+      if (view.phase === 'deal' && s.sevens > 0) {
+        // One 7, two 7s, and the third from the house: every one is a bigger surprise.
+        const mine = cards.filter(isSeven).length;
+        const third = mine === 2 && up.length > wasUp.length && isSeven(up[0]);
+        if (third) sound.play('whoa-3', { after: LANDS, gain: near(i) });
+        else if (mine > had.filter(isSeven).length) sound.play(`whoa-${mine}`, { after: LANDS, gain: near(i) });
+      }
+      if (s.hands.length === 1 && !hand.split && cards.length === 2 && had.length < 2 && handTotal(cards).total === 21) sound.play('blackjack', { after: LANDS, gain: near(i) });
+    });
+    if (view.house.length === 2 && up.length === 2 && wasUp.length < 2 && handTotal(up).total === 21) sound.play('no-way', { after: LANDS });
+
+    const me = view.seats[this.seat];
+    const mine = before.seats[this.seat];
+    if (view.phase === 'result' && mine.net === null && me.net !== null) {
+      if (me.net > 0) sound.play('win', { after: 520 });
+      else if (me.net < 0 && this.lostRound !== view.round) sound.play('lose', { after: 460 });
+    }
+    if (view.phase === 'play' && me.hands.length === 1 && me.hands[0].outcome === 'bust' && mine.hands.length === 1 && mine.hands[0].outcome === null) {
+      this.lostRound = view.round; // said once is enough
+      sound.play('lose', { after: LANDS + 60 });
+    }
   }
 
   _ring(i) {
@@ -820,8 +906,13 @@ export class TableScreen {
       this.insureText.replaceChildren(h('strong', {}, 'Insurance?'), h('span', {}, `Costs ${formatMoney(me.bet / 2)}, pays 2 to 1 if the house has blackjack`));
     }
     toggle(this.el, 'betting', mode === 'bet');
+    const about = this.spot === 'bet' ? (this.blazing ? 'sevens' : 'match') : this.spot;
+    for (const [key, el] of Object.entries(this.payParts)) {
+      if (!el) continue;
+      toggle(el, 'picked', mode === 'bet' && this.spot === key);
+      toggle(el, 'shown', about === key); // on a narrow screen there is room for one
+    }
     if (this.blazing) {
-      toggle(this.payCard, 'picked', mode === 'bet' && this.spot === 'sevens');
       toggle(this.seats[this.seat].taps.sevens, 'lit', this.staged.sevens > 0);
       // The button asks for a 7s bet until there is one.
       toggle(this.sevensButton, 'asking', mode === 'bet' && this.staged.sevens === 0 && this.spot !== 'sevens');
@@ -894,6 +985,10 @@ export class TableScreen {
     if (show) text(this.turnClock, secs);
     toggle(this.turnClock, 'hurry', show && left < 5500);
     toggle(this.dealButton, 'hurry', left !== null && left < 5500);
+    // The last five seconds can be heard, too.
+    const last = left !== null && left > 0 && left < 5000 && ['bet', 'play', 'insure', 'cut'].includes(this.mode) ? secs : '';
+    if (last && last !== this.ticked) sound.play('tick');
+    this.ticked = last;
     if (!view) return;
     this.seats.forEach((seat, i) => {
       const on = left !== null && seat.plate.classList.contains('active') && !view.seats[i].cpu;
@@ -1034,6 +1129,7 @@ export class TableScreen {
     if (!this.chart) return;
     const next = open === undefined ? !this.chart.open : open;
     this.chart.show(next);
+    sound.play('whoosh', { gain: 0.8 });
     text(this.chartButton, next ? 'Close chart' : 'Strategy chart');
     this.chartButton.setAttribute('aria-expanded', String(next));
     toggle(this.chartButton, 'on', next);

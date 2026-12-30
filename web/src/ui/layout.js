@@ -130,7 +130,7 @@ export function openArea(l, chart) {
   return { left, right, top, bottom, menu, w: right - left, h: bottom - top, cx: (left + right) / 2, wide: right - left > 560 * u };
 }
 
-/** While betting: the circles, big enough to tap without aiming, and what the 7s pay beside them. */
+/** While betting: the circles, big enough to tap without aiming, and what the side bets pay beside them. */
 export function closeUpBet(l, area, blazing) {
   const { u } = l;
   const strip = 21 * u; // a line of text above the chips
@@ -139,22 +139,19 @@ export function closeUpBet(l, area, blazing) {
   const down = 22;
   const left = blazing ? LEFT : RIGHT;
   const wide = left + RIGHT;
-  if (!blazing) {
-    const k = Math.min((area.w * 0.9) / wide, (h * 0.86) / (up + down), 3.7 * u);
-    return { spots: { x: area.cx, y: area.top + h * 0.52, k, rot: 0 }, strip: area.bottom - strip / 2 };
-  }
   if (area.wide) {
-    const card = { w: 316 * u };
-    const gap = 20 * u;
-    const corner = area.menu * 0.55; // the flames stay clear of the menu button
-    const k = Math.min((area.w - corner - card.w - gap) / wide, (h * 0.98) / (up + down));
-    const x0 = area.cx + corner / 2 - (wide * k + gap + card.w) / 2;
-    const y = area.top + h - (h - (up + down) * k) / 2 - down * k;
-    return { spots: { x: x0 + left * k, y, k, rot: 0 }, card: { x: x0 + wide * k + gap + card.w / 2, y: y - 12 * k, k: u * 1.02 }, strip: area.bottom - strip / 2 };
+    const w = 318 * u; // of the card with the payouts
+    const gap = 18 * u;
+    const corner = blazing ? area.menu * 0.55 : 0; // the flames stay clear of the menu button
+    const k = Math.min((area.w - corner - w - gap) / wide, (h * (blazing ? 0.98 : 0.86)) / (up + down), (blazing ? 3.7 : 3.2) * u);
+    const x0 = area.cx + corner / 2 - (wide * k + gap + w) / 2;
+    const y = blazing ? area.top + h - (h - (up + down) * k) / 2 - down * k : area.top + h * 0.52;
+    return { spots: { x: x0 + left * k, y, k, rot: 0 }, card: { x: x0 + wide * k + gap + w / 2, y: area.top + h / 2, k: u }, strip: area.bottom - strip / 2 };
   }
-  const cardH = 84 * u;
-  const k = Math.min((area.w * 0.94) / wide, (h - cardH) / (up + down));
-  return { spots: { x: area.cx + ((left - RIGHT) / 2) * k, y: area.bottom - strip - down * k, k, rot: 0 }, card: { x: area.cx, y: area.top + cardH / 2, k: u * 0.92 }, strip: area.bottom - strip / 2 };
+  // With the strategy chart open there is only room for the payouts of one bet at a time, on top.
+  const cardH = 82 * u;
+  const k = Math.min((area.w * 0.94) / wide, (h - cardH) / (up + down), 3.7 * u);
+  return { spots: { x: area.cx + ((left - RIGHT) / 2) * k, y: area.bottom - strip - down * k, k, rot: 0 }, card: { x: area.cx, y: area.top + cardH / 2, k: Math.min(u * 0.92, area.w / 326), one: true }, strip: area.bottom - strip / 2 };
 }
 
 /** While playing: circles and house on top, your cards below, as large as `hands` leaves room for. */

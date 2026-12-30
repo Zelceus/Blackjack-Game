@@ -1,7 +1,7 @@
 import { s } from './dom.js';
 import { printedFlames } from './fire.js';
 import { CARD_H, CARD_W, SPOTS } from './layout.js';
-import { MATCH_OFFSUIT, MATCH_SUITED, RULES, TIE_PAYS } from '../core/rules.js';
+import { MATCHES, RULES, SEVENS, TIE_PAYS, odds } from '../core/rules.js';
 
 const YELLOW = '#f0cf63';
 const CHALK = '#eaf3e6';
@@ -34,7 +34,7 @@ function lettering(l, y, size, words, look) {
 }
 
 /** The words screen-printed on the felt between the house and the players. */
-function tablePrint(l) {
+function tablePrint(l, blazing) {
   const { u } = l;
   const g = s('g', {});
   const words = s('g', { class: 'words' });
@@ -48,18 +48,32 @@ function tablePrint(l) {
     lettering(l, at(47.5), 9 * f * u, 'INSURANCE PAYS 2 TO 1', { face: 'display', fill: YELLOW, opacity: 0.9, space: 0.05 }),
     s('path', { d: arc(l, at(52.5), l.width * 0.265), fill: 'none', stroke: YELLOW, 'stroke-width': 1.3 * u, 'stroke-opacity': 0.75 }),
   );
-  // What the side bets return, printed either side of the house.
-  const legend = (d, title, lines) => {
-    const y = l.house.y - 14 * u;
-    return s('g', { transform: `translate(${l.cx + d * u} ${y}) rotate(${l.tilt(d * u) * 0.8})`, 'text-anchor': 'middle', fill: CHALK, 'font-family': 'Barlow, sans-serif', 'font-weight': 600 },
-      s('text', { y: 0, 'font-size': 11.5 * u, fill: YELLOW, 'font-family': "'Goblin One', serif", 'font-weight': 400 }, title),
-      ...lines.map((t, i) => s('text', { y: (13.5 + i * 12) * u, 'font-size': 10.4 * u, 'fill-opacity': 0.9 }, t)));
+  // Everything the side bets can pay, printed either side of the house: between the discards and the
+  // word "House" on one side, between the house's number and the shoe on the other.
+  const { k } = l;
+  const ink = { 'font-family': 'Barlow, sans-serif', 'font-weight': 600, fill: CHALK, 'font-size': 9.6 };
+  const heading = (x, y, words, anchor) => s('text', { x, y, 'text-anchor': anchor, 'font-size': 11.5, fill: YELLOW, 'font-family': "'Goblin One', serif", 'font-weight': 400 }, words);
+  const row = (x, w, y, name, pays) => [s('text', { ...ink, x, y, 'fill-opacity': 0.92 }, name),
+    s('text', { ...ink, x: x + w, y, 'text-anchor': 'end', 'font-weight': 700, fill: YELLOW }, `${odds(pays).replace(' to ', ':')}`)];
+  const rows = (x, w, y, list) => list.flatMap(([name, pays], i) => row(x, w, y + i * 10.4, name, pays));
+  /** `wide` and `high` are what the block needs, from the base of its heading down, in its own units. */
+  const board = (from, to, wide, high, ...kids) => {
+    const x = (from + to) / 2;
+    const top = l.safe.t + 21 * u;
+    const outer = Math.max(Math.abs(from), Math.abs(to));
+    const floor = l.lettering.top + 2.5 * f * u - l.rise(outer);
+    const size = Math.min(1.2 * u, (to - from) / wide, (floor - top) / high);
+    return s('g', { class: 'odds-print', transform: `translate(${l.cx + x} ${top}) rotate(${l.tilt(x) * 0.35}) scale(${size})` }, kids);
   };
-  g.append(
-    words,
-    legend(-186, 'Tie', [`Level with the house`, `pays ${TIE_PAYS} to 1`]),
-    legend(186, 'Match', [`House card pays ${MATCH_OFFSUIT} to 1`, `same suit ${MATCH_SUITED} to 1`]),
-  );
+  const left = [l.discard.x + 25 * k - l.cx, -(CARD_W + 2 + 45) * k];
+  const right = [(CARD_W + 2 + 36) * k, l.shoe.x - 44 * k - l.cx];
+  g.append(words, board(...right, 122, 53, heading(0, 0, 'Match', 'middle'), rows(-60, 120, 12, MATCHES.map((x) => [x.name, x.pays]))));
+  if (blazing) {
+    const names = ['One 7', 'Two 7s', 'Three 7s', '3 same color', '3 same suit', '3 diamonds'];
+    const list = SEVENS.map((x, i) => [names[i], x.pays]);
+    g.append(board(...left, 146, 47.5, heading(0, 0, '7s', 'middle'), rows(-73, 60, 12, list.slice(0, 3)), rows(-5, 78, 12, list.slice(3)),
+      heading(-73, 46.5, 'Tie', 'start'), row(-41, 114, 46.5, 'Level with the house', TIE_PAYS)));
+  } else g.append(board(...left, 126, 34, heading(0, 9, 'Tie', 'middle'), row(-60, 120, 22, 'Level with the house', TIE_PAYS)));
   return g;
 }
 
@@ -154,7 +168,7 @@ export function drawFelt(l, kind, blazing, own) {
       s('stop', { offset: '.35', 'stop-color': '#3a171c' }),
       s('stop', { offset: '1', 'stop-color': '#1d0b0e' }))));
   if (kind === 'table') {
-    svg.append(chipTray(l), housePrint(l), tablePrint(l));
+    svg.append(chipTray(l), housePrint(l), tablePrint(l, blazing));
     for (let i = 0; i < RULES.seats; i++) if (i !== own) svg.append(seatPrint(l, i, blazing));
   }
   if (kind === 'home') {
