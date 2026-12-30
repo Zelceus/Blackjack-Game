@@ -1,0 +1,7 @@
+node_modules/
+dist/
+out/
+.DS_Store
+xcuserdata/
+# The key that signs updates. Never put it online.
+android/signing/

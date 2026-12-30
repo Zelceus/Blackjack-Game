@@ -1,0 +1,37 @@
+# Builds the iPhone app on GitHub's own Macs, for anyone without one.
+# It runs when the iPhone project changes, or by hand from the Actions tab. Download the result there.
+# The .ipa is not signed: install it with a tool that signs it with your own Apple ID.
+name: Build the iPhone app
+on:
+  workflow_dispatch:
+  push:
+    paths: ['ios/**', '.github/workflows/build-iphone.yml']
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -project ios/BlazinBlackjack.xcodeproj -scheme BlazinBlackjack \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+      - name: Package
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/BlazinBlackjack.app Payload/
+          zip -qry BlazinBlackjack-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlazinBlackjack-iPhone
+          path: BlazinBlackjack-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: build.log

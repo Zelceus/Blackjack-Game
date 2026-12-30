@@ -1,0 +1,307 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		22ABA6D4AEF05C627BF60573 /* BJAppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = FE504C7F55B0DFDAACF1661A /* BJAppDelegate.m */; };
+		783DF97FDCFE93D8B1FC9C40 /* BJGameViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = F44E804BA42DF1AD2B49C543 /* BJGameViewController.m */; };
+		03CED70887C9849F53CD7F42 /* BJGuest.m in Sources */ = {isa = PBXBuildFile; fileRef = 68F46D0BA7A3F84FF0FA23FC /* BJGuest.m */; };
+		35B3692C2660839CF349BD90 /* BJHost.m in Sources */ = {isa = PBXBuildFile; fileRef = D8C0B29213C5B3FA7138BE67 /* BJHost.m */; };
+		D7DD4305AA0041F2474620E6 /* BJIds.m in Sources */ = {isa = PBXBuildFile; fileRef = 5259BDF79C50A43D0F840A9E /* BJIds.m */; };
+		C23C8B4E9E2738CB1D98F396 /* BJRadio.m in Sources */ = {isa = PBXBuildFile; fileRef = A1A37F1725C6617B1CAFA04A /* BJRadio.m */; };
+		EF57BA54B8EC265D581433EC /* BJSceneDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 160F248B6A2A10831316232D /* BJSceneDelegate.m */; };
+		53D16E012BBD260EDDB19856 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 452DB4DE4CF8975833B35F51 /* main.m */; };
+		993A6F0DC816349E9715E5C7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3D9C034DEADFF47588DBB4E1 /* Assets.xcassets */; };
+		AFD9BF48CA50512E74D91514 /* Game in Resources */ = {isa = PBXBuildFile; fileRef = 0A106E3F6A36B445B7E493BC /* Game */; };
+		EA2FBED8ABE28E147B05ACB4 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 63DBEEA4CC062DE674C90E35 /* LaunchScreen.storyboard */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		EF37850A26A31EE033E24BFE /* BJAppDelegate.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = BJAppDelegate.h; sourceTree = "<group>"; };
+		FE504C7F55B0DFDAACF1661A /* BJAppDelegate.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = BJAppDelegate.m; sourceTree = "<group>"; };
+		90A71567E8CA762EA9556EA1 /* BJGameViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = BJGameViewController.h; sourceTree = "<group>"; };
+		F44E804BA42DF1AD2B49C543 /* BJGameViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = BJGameViewController.m; sourceTree = "<group>"; };
+		36A383AC5FDCBC7F50DD18C0 /* BJGuest.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = BJGuest.h; sourceTree = "<group>"; };
+		68F46D0BA7A3F84FF0FA23FC /* BJGuest.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = BJGuest.m; sourceTree = "<group>"; };
+		8691EFC8843A62CAFC108EAD /* BJHost.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = BJHost.h; sourceTree = "<group>"; };
+		D8C0B29213C5B3FA7138BE67 /* BJHost.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = BJHost.m; sourceTree = "<group>"; };
+		1EF5506397B782CCA0F1333F /* BJIds.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = BJIds.h; sourceTree = "<group>"; };
+		5259BDF79C50A43D0F840A9E /* BJIds.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = BJIds.m; sourceTree = "<group>"; };
+		6EF010B6A65699AD2CA4D1BB /* BJRadio.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = BJRadio.h; sourceTree = "<group>"; };
+		A1A37F1725C6617B1CAFA04A /* BJRadio.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = BJRadio.m; sourceTree = "<group>"; };
+		97036635DF65511F8CF6A8ED /* BJSceneDelegate.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = BJSceneDelegate.h; sourceTree = "<group>"; };
+		160F248B6A2A10831316232D /* BJSceneDelegate.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = BJSceneDelegate.m; sourceTree = "<group>"; };
+		452DB4DE4CF8975833B35F51 /* main.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		3D9C034DEADFF47588DBB4E1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		0A106E3F6A36B445B7E493BC /* Game */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Game; sourceTree = "<group>"; };
+		63DBEEA4CC062DE674C90E35 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		12EACEF54B4F9044BE2236D0 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		7D1043473D55BFA90E8530D3 /* BlazinBlackjack.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BlazinBlackjack.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		69BE8A4D8E4D9DA4E7DB3928 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		DC76E9F0C0006E8F919E0C51 = {
+			isa = PBXGroup;
+			children = (
+				49FD95CD032EF842D70FF423 /* BlazinBlackjack */,
+				D83A561CD747EDCF660E3076 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		49FD95CD032EF842D70FF423 /* BlazinBlackjack */ = {
+			isa = PBXGroup;
+			children = (
+				EF37850A26A31EE033E24BFE /* BJAppDelegate.h */,
+				FE504C7F55B0DFDAACF1661A /* BJAppDelegate.m */,
+				90A71567E8CA762EA9556EA1 /* BJGameViewController.h */,
+				F44E804BA42DF1AD2B49C543 /* BJGameViewController.m */,
+				36A383AC5FDCBC7F50DD18C0 /* BJGuest.h */,
+				68F46D0BA7A3F84FF0FA23FC /* BJGuest.m */,
+				8691EFC8843A62CAFC108EAD /* BJHost.h */,
+				D8C0B29213C5B3FA7138BE67 /* BJHost.m */,
+				1EF5506397B782CCA0F1333F /* BJIds.h */,
+				5259BDF79C50A43D0F840A9E /* BJIds.m */,
+				6EF010B6A65699AD2CA4D1BB /* BJRadio.h */,
+				A1A37F1725C6617B1CAFA04A /* BJRadio.m */,
+				97036635DF65511F8CF6A8ED /* BJSceneDelegate.h */,
+				160F248B6A2A10831316232D /* BJSceneDelegate.m */,
+				452DB4DE4CF8975833B35F51 /* main.m */,
+				3D9C034DEADFF47588DBB4E1 /* Assets.xcassets */,
+				0A106E3F6A36B445B7E493BC /* Game */,
+				63DBEEA4CC062DE674C90E35 /* LaunchScreen.storyboard */,
+				12EACEF54B4F9044BE2236D0 /* Info.plist */,
+			);
+			path = BlazinBlackjack;
+			sourceTree = "<group>";
+		};
+		D83A561CD747EDCF660E3076 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7D1043473D55BFA90E8530D3 /* BlazinBlackjack.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0E8A3AD980EC179856012B7E /* BlazinBlackjack */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 88A1F332DEB5678812F5FB81 /* Build configuration list for PBXNativeTarget "BlazinBlackjack" */;
+			buildPhases = (
+				4E57AE888889001C06A4F7E8 /* Sources */,
+				69BE8A4D8E4D9DA4E7DB3928 /* Frameworks */,
+				D6C9E8A172005E68A1DD674F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = BlazinBlackjack;
+			productName = BlazinBlackjack;
+			productReference = 7D1043473D55BFA90E8530D3 /* BlazinBlackjack.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		98F54143AB4E86B28C3AFEE0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					0E8A3AD980EC179856012B7E = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 6FEDB97EDBB3A70E5E5CD280 /* Build configuration list for PBXProject "BlazinBlackjack" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = DC76E9F0C0006E8F919E0C51;
+			productRefGroup = D83A561CD747EDCF660E3076 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0E8A3AD980EC179856012B7E /* BlazinBlackjack */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D6C9E8A172005E68A1DD674F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				993A6F0DC816349E9715E5C7 /* Assets.xcassets in Resources */,
+				AFD9BF48CA50512E74D91514 /* Game in Resources */,
+				EA2FBED8ABE28E147B05ACB4 /* LaunchScreen.storyboard in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		4E57AE888889001C06A4F7E8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				22ABA6D4AEF05C627BF60573 /* BJAppDelegate.m in Sources */,
+				783DF97FDCFE93D8B1FC9C40 /* BJGameViewController.m in Sources */,
+				03CED70887C9849F53CD7F42 /* BJGuest.m in Sources */,
+				35B3692C2660839CF349BD90 /* BJHost.m in Sources */,
+				D7DD4305AA0041F2474620E6 /* BJIds.m in Sources */,
+				C23C8B4E9E2738CB1D98F396 /* BJRadio.m in Sources */,
+				EF57BA54B8EC265D581433EC /* BJSceneDelegate.m in Sources */,
+				53D16E012BBD260EDDB19856 /* main.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		9A3C1EE301EC9F46B8FCBBBB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+			};
+			name = Debug;
+		};
+		5D4AE94DA0B27833AE568E9C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A8288EAD101D3680C2AC7BC8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 3;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BlazinBlackjack/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.2;
+				PRODUCT_BUNDLE_IDENTIFIER = app.blazinblackjack;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		8EB64F55E62F34DE5618DACF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 3;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BlazinBlackjack/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.2;
+				PRODUCT_BUNDLE_IDENTIFIER = app.blazinblackjack;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		6FEDB97EDBB3A70E5E5CD280 /* Build configuration list for PBXProject "BlazinBlackjack" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9A3C1EE301EC9F46B8FCBBBB /* Debug */,
+				5D4AE94DA0B27833AE568E9C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		88A1F332DEB5678812F5FB81 /* Build configuration list for PBXNativeTarget "BlazinBlackjack" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A8288EAD101D3680C2AC7BC8 /* Debug */,
+				8EB64F55E62F34DE5618DACF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+}

@@ -1,0 +1,79 @@
+# Blazin' Blackjack
+
+The complete source for the Android and iPhone apps. Both show the same game, and phones of either kind can sit at the same table: over Bluetooth in the same room, or online from anywhere. There is also a web copy that runs in any phone's browser.
+
+| Folder | What it holds |
+| --- | --- |
+| `web/` | The game itself: rules, CPU players, table, menus and multiplayer |
+| `android/` | The Android app around it, the build script and the signing key |
+| `ios/` | The iPhone app around it, as an Xcode project |
+| `dist/web/` | The web copy, after `node build.mjs` |
+| `test/` | Checks for the rules, the money and multiplayer |
+
+## Changing the game
+
+You need [Node.js](https://nodejs.org) 22 or newer.
+
+```
+npm install          (once)
+npm test             (checks the rules, payouts and multiplayer)
+node build.mjs       (packs the game, copies it into both apps, and makes the web copy)
+```
+
+Then build the app again, as below. Good places to start:
+
+- `web/src/core/rules.js`: payouts (Match, Tie and the 7s bet), bet limits, number of decks
+- `web/src/core/strategy.js`: the strategy chart
+- `web/src/core/cpu.js`: how the CPU players bet and play
+- `web/src/ui/fire.js`: the flames around a 7s bet
+- `web/src/ui/layout.js`: where everything sits, on the table and up close
+- `web/style.css`: colors and sizes
+
+## Building the Android app
+
+This is how the included APK was made, on Ubuntu:
+
+```
+sudo apt install aapt apksigner zipalign dalvik-exchange default-jdk-headless zip
+PLATFORM=/path/to/android-35/android.jar RESLIB=/path/to/android-34/android.jar android/build-apk.sh
+```
+
+The two `android.jar` files come with the Android SDK, in its `platforms` folder. The result is `out/BlazinBlackjack.apk`. This is version 1.2. For the next update, put `VERSION_CODE=4 VERSION_NAME=1.3` in front, and raise the numbers each time.
+
+Phones can only share a table when they run the same version of the app. If you change what they send each other, raise `PROTOCOL` in `web/src/net/advert.js` too, so that older versions are turned away with a clear message.
+
+`android/app` uses the folder layout Android Studio expects, but there are no Gradle files.
+
+**Keep `android/signing` private.** Android only accepts an update signed with this key. Anyone who has it can make an update your phone would trust, and without it you would have to uninstall the app before installing a new version. `.gitignore` already keeps it out of Git.
+
+## Playing online
+
+Online rooms work without a server of your own. Phones find each other through three free public message relays, listed in `web/src/net/relays.js`, and then try to connect directly to each other. When that isn't possible, the relays carry the whole game. Messages are locked with a key made from the room code, because anyone can listen in on a public relay. A room in the open list gives its code to everyone who has the app, so use a password or take it off the list if you want to choose who joins.
+
+The relays are run by EMQX, HiveMQ and Mosquitto for people to try things out. They are fine for playing with friends, but nobody promises they stay up. They also use ports that some school and work networks block. Before giving the app to many people, get a relay of your own: any MQTT server that accepts secure WebSockets will do, such as Mosquitto on a small server or a hosted plan. Put its `wss://` address in `relays.js` in place of the others, and build again. Everyone needs a version with the same list.
+
+## Putting the web copy online
+
+Everything in `dist/web` goes on any web host that uses `https`, such as GitHub Pages or Netlify. Open the address on a phone and hold it sideways. On an iPhone, tap Share and then Add to Home Screen to give it an icon and the full screen. After the first visit, single player works without internet. Browsers have no access to Bluetooth, so the web copy has single player and online rooms only.
+
+## Building the iPhone app
+
+This part has not been compiled with Xcode yet, so expect that a first build may need a small fix.
+
+On a Mac:
+
+1. Open `ios/BlazinBlackjack.xcodeproj`.
+2. Under Signing & Capabilities, choose your own team. If Xcode says the bundle identifier is taken, change it to something of your own.
+3. Connect your iPhone and press Run.
+
+A free Apple account is enough for your own phone. Apps installed that way stop opening after 7 days, until you run them from Xcode again.
+
+Without a Mac: put this folder in a GitHub repository, open the Actions tab, run "Build the iPhone app" and download the result. It is not signed, so it still has to be signed with an Apple ID before an iPhone will install it.
+
+The app scrambles its online messages itself. If you ever send it to the App Store, Apple will ask about encryption: answer that question yourself, it is not filled in for you.
+
+After adding or removing iPhone source files, run `python3 ios/make_project.py` to rewrite the Xcode project.
+
+## Typefaces
+
+Goblin One and Barlow, both under the SIL Open Font License. The licenses are in `web/fonts` and inside both apps.

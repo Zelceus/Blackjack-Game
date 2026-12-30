@@ -1,0 +1,266 @@
+import { RANKS, SUITS, isRed, rankOf, suitOf } from '../core/cards.js';
+import { MATCH_OFFSUIT, MATCH_SUITED, RULES, SEVENS, TIE_PAYS, odds } from '../core/rules.js';
+import { sameVersion } from '../net/advert.js';
+import { CODE_LENGTH, spokenCode, tidyCode } from '../net/online.js';
+import { button, h, text, toggle, use } from './dom.js';
+import { checkbox, choice, describeOptions, gameOptions } from './options.js';
+
+/** The printed betting circles double as the big choices on the menus. */
+function circle(title, note, onTap) {
+  const chip = use('chip-500', 'chip-art circle-chip');
+  const b = button('circle', null, () => {
+    if (b.classList.contains('picked')) return;
+    b.classList.add('picked');
+    // Let the chip land before moving on.
+    setTimeout(() => { b.classList.remove('picked'); onTap(); }, 210);
+  });
+  b.append(h('span', { class: 'circle-title' }, title), note ? h('span', { class: 'circle-note' }, note) : '', chip);
+  return b;
+}
+
+const rail = (left, right, centre) => h('div', { class: 'rail menu-rail' },
+  h('div', { class: 'left' }, left), h('div', { class: 'centre' }, centre), h('div', { class: 'right' }, right));
+
+function bigCard(c) {
+  const suit = `s-${SUITS[suitOf(c)]}`;
+  return h('div', { class: 'card up' }, h('div', { class: 'inner' },
+    h('div', { class: `face${isRed(c) ? ' red' : ''}` },
+      h('div', { class: 'corner-mark' }, h('b', {}, RANKS[rankOf(c)]), use(suit, 'pip')), use(suit, 'big-pip')),
+    h('div', { class: 'card-back' })));
+}
+
+export function homeScreen({ onSolo, onMulti, onRules }) {
+  const cards = [bigCard(0), bigCard(23)]; // ace of spades, jack of hearts
+  const hero = h('div', { class: 'hero-cards', 'aria-hidden': 'true' }, cards);
+  const el = h('div', { class: 'home' }, h('h1', { class: 'sr' }, 'Blazin\u2019 Blackjack'),
+    circle('Single player', 'You and five CPUs', onSolo), hero, circle('Multiplayer', 'Up to six players', onMulti));
+  // Deal the two cards once, as the only flourish on this screen.
+  cards.forEach((c, i) => {
+    c.classList.add('waiting');
+    c.classList.remove('up');
+    setTimeout(() => c.classList.remove('waiting'), 260 + i * 260);
+    setTimeout(() => c.classList.add('up'), 330 + i * 260);
+  });
+  return { el, felt: 'home', rail: rail(null, null, button('plain', 'Rules and payouts', onRules)) };
+}
+
+export function soloScreen({ options, onChange, onBack, onStart }) {
+  const o = gameOptions(options, onChange, false);
+  const el = h('div', { class: 'page' }, h('h1', {}, 'Single player'),
+    h('div', { class: 'cols' }, h('div', { class: 'col' }, o.money, o.blazing, o.chart), h('div', { class: 'col' }, o.time)));
+  return { el, felt: 'plain', back: onBack, rail: rail(button('plain', 'Back', onBack), button('deal on', 'Start', onStart)) };
+}
+
+/** Where the two kinds of multiplayer part ways. Each has a menu of its own from here on. */
+export function multiScreen({ name, onName, onBack, onBluetooth, onOnline }) {
+  const input = h('input', { type: 'text', maxLength: 12, value: name, placeholder: 'Player', autocomplete: 'off', autocapitalize: 'words', spellcheck: false, enterkeyhint: 'done', 'aria-label': 'Your name' });
+  input.addEventListener('input', () => onName(input.value));
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+  const el = h('div', { class: 'multi' },
+    h('div', { class: 'multi-head' }, h('h1', {}, 'Multiplayer'), h('label', { class: 'name-field' }, h('span', {}, 'Your name'), input)),
+    h('div', { class: 'multi-choices named' },
+      h('div', {}, circle('Bluetooth', 'Phones nearby', onBluetooth), h('p', {}, 'Same room, no internet needed')),
+      h('div', {}, circle('Online', 'Any distance', onOnline), h('p', {}, 'Over Wi-Fi or mobile data'))));
+  return { el, felt: 'plain', back: onBack, rail: rail(button('plain', 'Back', onBack)) };
+}
+
+export function connectScreen({ online, onBack, onHost, onJoin }) {
+  const el = h('div', { class: 'multi' },
+    h('div', { class: 'multi-head' }, h('h1', {}, online ? 'Online' : 'Bluetooth')),
+    h('div', { class: 'multi-choices' }, circle('Host', 'Open a room', onHost), circle('Join', 'Find a room', onJoin)),
+    h('p', { class: 'hint' }, online ? 'Everyone needs this game and an internet connection. Android and iPhone can play together.'
+      : 'Everyone needs this app and Bluetooth on, in the same room.'));
+  return { el, felt: 'plain', back: onBack, rail: rail(button('plain', 'Back', onBack)) };
+}
+
+/** One row for every seat, always: people first, then open seats, then CPUs for anything above the player limit. */
+function playerList(onRemove) {
+  const el = h('ol', { class: 'players' });
+  const draw = (lobby, me) => {
+    const rows = [];
+    for (let i = 0; i < RULES.seats; i++) {
+      const p = lobby.players[i];
+      if (p) {
+        rows.push(h('li', { class: `person${i === me ? ' me' : ''}` }, use('chip-' + [500, 2500, 10000, 50000, 100000, 250][i], 'chip-art'),
+          h('span', { class: 'pname' }, p.name), h('span', { class: 'pstate' }, p.host ? 'Host' : p.ready ? 'Ready' : 'Not ready'),
+          onRemove && !p.host ? button('remove', 'Remove', () => onRemove(i, p.name)) : ''));
+      } else if (i < lobby.max) {
+        rows.push(h('li', { class: 'open' }, h('i', { class: 'spot' }), h('span', { class: 'pname' }, 'Open seat'), h('span', { class: 'pstate' }, 'Waiting for a player')));
+      } else {
+        rows.push(h('li', { class: 'cpu' }, h('i', { class: 'spot' }), h('span', { class: 'pname' }, 'CPU'), h('span', { class: 'pstate' }, 'Computer player')));
+      }
+    }
+    el.replaceChildren(...rows);
+  };
+  return { el, draw };
+}
+
+export function hostScreen({ online, code, listed, onListed, room, options, onRoom, onOptions, onRemove, onBack, onStart }) {
+  const nameInput = h('input', { type: 'text', maxLength: 16, value: room.name, autocomplete: 'off', spellcheck: false, enterkeyhint: 'done', 'aria-label': 'Room name' });
+  nameInput.addEventListener('input', () => onRoom({ name: nameInput.value }));
+  const passInput = h('input', { type: 'text', maxLength: 20, value: room.password, placeholder: 'Type a password', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: false, enterkeyhint: 'done', 'aria-label': 'Room password' });
+  const passRow = h('div', { class: 'pass-row' }, passInput);
+  const passwordNow = () => (locked.el.on ? passInput.value : '');
+  passInput.addEventListener('input', () => { onRoom({ password: passwordNow() }); check(); });
+  for (const i of [nameInput, passInput]) i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
+  const locked = checkbox('Password required', null, Boolean(room.password), (on) => {
+    toggle(passRow, 'on', on);
+    onRoom({ password: passwordNow() });
+    check();
+    if (on) passInput.focus();
+  });
+  toggle(passRow, 'on', Boolean(room.password));
+  const count = choice('Players allowed', Array.from({ length: RULES.seats - 1 }, (_, i) => i + 2).map((n) => ({ value: n, label: String(n) })), room.max, (v) => onRoom({ max: v }));
+  const o = gameOptions(options, onOptions, true);
+  const list = playerList(onRemove);
+  const status = h('p', { class: 'searching' });
+  const problem = h('div', { class: 'problem' });
+  const start = button('deal on', 'Start', onStart);
+  const check = () => { start.disabled = locked.el.on && !passInput.value; };
+  const el = h('div', { class: 'page split' },
+    h('div', { class: 'pane scroll' }, h('h1', {}, online ? 'Host online' : 'Host a room'),
+      online ? h('div', { class: 'code-card' }, h('span', {}, 'Room code'), h('strong', { class: 'code' }, spokenCode(code)), h('span', {}, 'Friends type this under Join')) : null,
+      h('div', { class: 'field' }, h('div', { class: 'label' }, 'Room name'), nameInput),
+      online ? h('div', { class: 'field' }, checkbox('Show in the list of open rooms', 'Off means only people with the code can find it', listed, onListed).el) : null,
+      h('div', { class: 'field' }, locked.el, passRow), count.el, h('p', { class: 'hint' }, 'CPUs take any seat that nobody fills.'),
+      o.blazing, o.chart, o.money, o.time),
+    h('div', { class: 'pane' }, h('div', { class: 'list-head' }, h('h2', {}, 'Players'), status), problem, list.el));
+  check();
+  return {
+    el,
+    felt: 'plain',
+    back: onBack,
+    rail: rail(button('plain', 'Close room', onBack), start),
+    lobby(state) {
+      list.draw(state, 0);
+      count.set(state.max);
+      count.buttons.forEach((b, i) => { b.disabled = i + 2 < state.players.length; });
+      const open = state.max - state.players.length;
+      this.words = open > 0 ? (online ? 'Waiting for players' : 'Looking for nearby players') : 'The room is full';
+      this.busy = open > 0;
+      this.refresh();
+    },
+    hosting(ok) { this.live = ok; this.refresh(); },
+    refresh() {
+      toggle(status, 'live', this.live && this.busy);
+      text(status, this.live ? this.words || '' : online ? 'Connecting' : 'Turning on Bluetooth');
+    },
+    problem(node) {
+      problem.replaceChildren(...(node ? [node] : []));
+      toggle(status, 'gone', Boolean(node));
+    },
+  };
+}
+
+export function joinScreen({ online, onBack, onPick, onCode }) {
+  const status = h('p', { class: 'searching live' }, 'Searching, refreshes every 2 seconds');
+  const list = h('ul', { class: 'rooms' });
+  const problem = h('div', { class: 'problem' });
+  const empty = h('div', { class: 'empty' }, h('strong', {}, 'No rooms yet'),
+    h('p', {}, online ? 'Ask a friend to open Multiplayer, then Online, and tap Host. The room shows up here, or you can type its code.'
+      : 'On the other phone, open Multiplayer, then Bluetooth, and tap Host. Keep the phones within a few steps of each other.'));
+  const typed = h('input', { type: 'text', maxLength: CODE_LENGTH + 2, placeholder: 'ABC 234', autocomplete: 'off', autocapitalize: 'characters', autocorrect: 'off', spellcheck: false, enterkeyhint: 'go', 'aria-label': 'Room code' });
+  const enter = button('act main', 'Join', () => { const c = tidyCode(typed.value); if (c.length === CODE_LENGTH) { typed.blur(); onCode(c); } });
+  const ready = () => { enter.disabled = tidyCode(typed.value).length !== CODE_LENGTH; };
+  typed.addEventListener('input', ready);
+  typed.addEventListener('keydown', (e) => { if (e.key === 'Enter') enter.click(); });
+  ready();
+  const byCode = online ? h('div', { class: 'by-code' }, h('span', {}, 'Have a code?'), typed, enter) : null;
+  const el = h('div', { class: 'page join' }, h('div', { class: 'join-head' }, h('h1', {}, online ? 'Rooms online' : 'Rooms nearby'), status), byCode, problem, empty, list);
+  const rows = new Map();
+  return {
+    el,
+    felt: 'plain',
+    back: onBack,
+    rail: rail(button('plain', 'Back', onBack)),
+    rooms(found) {
+      toggle(empty, 'gone', found.length > 0);
+      const keep = new Set(found.map((r) => r.id));
+      for (const [id, row] of rows) if (!keep.has(id)) { row.el.remove(); rows.delete(id); }
+      found.forEach((room) => {
+        let row = rows.get(room.id);
+        if (!row) {
+          const name = h('span', { class: 'rname' });
+          const lock = use('i-lock', 'rlock');
+          const info = h('span', { class: 'rinfo' });
+          const b = button('room', null, () => onPick(row.room));
+          b.append(h('span', { class: 'rtitle' }, name, lock), info);
+          row = { el: h('li', {}, b), name, lock, info, b };
+          rows.set(room.id, row);
+          list.append(row.el);
+        }
+        row.room = room;
+        const full = room.players >= room.max;
+        const other = !sameVersion(room); // a phone with an older or newer version of the app
+        text(row.name, room.name);
+        row.lock.style.display = room.locked ? '' : 'none';
+        text(row.info, other ? 'Needs the same app version' : room.playing ? 'Game in progress' : full ? 'Full' : `${room.players} of ${room.max} players`);
+        row.b.disabled = other || room.playing || full;
+        row.b.setAttribute('aria-label', `${room.name}, ${row.info.textContent}${room.locked ? ', password required' : ''}`);
+      });
+    },
+    problem(node) {
+      problem.replaceChildren(...(node ? [node] : []));
+      if (byCode) toggle(byCode, 'gone', Boolean(node));
+      toggle(status, 'gone', Boolean(node));
+      toggle(empty, 'blocked', Boolean(node));
+      toggle(list, 'gone', Boolean(node));
+    },
+  };
+}
+
+export function lobbyScreen({ onBack, onReady }) {
+  const title = h('h1', {});
+  const list = playerList(null);
+  const facts = h('dl', { class: 'facts' });
+  const ready = button('deal on', 'Ready', () => { onReady(!ready.on); });
+  const note = h('p', { class: 'hint' });
+  const el = h('div', { class: 'page split' },
+    h('div', { class: 'pane' }, h('div', { class: 'list-head lobby-head' }, title, note), list.el),
+    h('div', { class: 'pane scroll' }, h('h2', {}, 'This table'), facts));
+  return {
+    el,
+    felt: 'plain',
+    back: onBack,
+    rail: rail(button('plain', 'Leave room', onBack), ready),
+    lobby(state, me) {
+      text(title, state.name);
+      const mine = state.players[me];
+      ready.on = Boolean(mine && mine.ready);
+      text(ready, ready.on ? 'Not ready' : 'Ready');
+      toggle(ready, 'quiet', ready.on);
+      text(note, ready.on ? 'Waiting for the host' : 'Tap Ready to play');
+      list.draw(state, me);
+      facts.replaceChildren(...describeOptions(state.options).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
+    },
+  };
+}
+
+/** Rules, payouts and house odds. Main bet and Tie: measured over 120 million hands played by this
+    app's own code. Match, 7s and insurance: exact, from a full six-deck shoe. */
+export function rulesBody() {
+  const table = (rows, head) => h('table', { class: 'pays' }, head ? h('thead', {}, h('tr', {}, head.map((t) => h('th', { scope: 'col' }, t)))) : null,
+    h('tbody', {}, rows.map(([a, ...rest]) => h('tr', {}, h('th', { scope: 'row' }, a), rest.map((t) => h('td', {}, t))))));
+  return h('div', { class: 'rules' },
+    h('section', {}, h('h3', {}, 'How it\u2019s played'),
+      h('ul', {},
+        h('li', {}, 'Get closer to 21 than the house without going over.'),
+        h('li', {}, 'Six decks. The house draws to 16 and stands on every 17.'),
+        h('li', {}, 'Double any first two cards for one more card, also after a split.'),
+        h('li', {}, 'Split a pair, up to four hands. Split aces get one card each.'),
+        h('li', {}, 'Bet $1 to $10,000 on your hand, and up to $1,000 on each side bet.'),
+        h('li', {}, 'Play money only.'))),
+    h('section', {}, h('h3', {}, 'Match'),
+      h('p', {}, 'Your first two cards against the house\u2019s face-up card.'),
+      table([['One card, same rank', `${MATCH_OFFSUIT} to 1`], ['Two cards, same rank', `${MATCH_OFFSUIT * 2} to 1`], ['One card, rank and suit', `${MATCH_SUITED} to 1`],
+        ['One of each', `${MATCH_SUITED + MATCH_OFFSUIT} to 1`], ['Two cards, rank and suit', `${MATCH_SUITED * 2} to 1`]]),
+      h('h3', {}, 'Tie'),
+      h('p', {}, 'Your hand finishes level with the house. If you split, it rides on your first hand.')),
+    h('section', {}, h('h3', {}, 'Payouts'),
+      table([['Winning hand', '1 to 1', '0.4%'], ['Blackjack', '3 to 2', ''], ['Tie', `${TIE_PAYS} to 1`, '5.3%'], ['Match', 'see left', '4.1%'], ['7s', 'see below', '8.2%'], ['Insurance', '2 to 1', '7.4%']], ['Bet', 'Pays', 'House edge']),
+      h('p', { class: 'small' }, 'House edge is what the house keeps from each bet on average, for a player who follows the strategy chart.')),
+    h('section', { class: 'sevens' },
+      h('div', {}, h('h3', {}, use('i-flame'), '7s, in Blazing Blackjack'),
+        h('p', {}, 'Tick Blazing Blackjack before a game to add this bet. It needs a 7 in your first two cards. If both are 7s, the house\u2019s face-up card can make it three. Only the best line pays, right after the deal.')),
+      table(SEVENS.slice(0, 3).map((l) => [l.name, odds(l.pays)])), table(SEVENS.slice(3).map((l) => [l.name, odds(l.pays)]))));
+}

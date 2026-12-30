@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Blazin’ Blackjack</string>
+    <string name="no_webview">Blazin’ Blackjack needs Android System WebView. Update or turn it on in the Play Store, then open the app again.</string>
+</resources>
