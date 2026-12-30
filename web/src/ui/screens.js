@@ -95,7 +95,7 @@ function playerList(onRemove) {
   return { el, draw };
 }
 
-export function hostScreen({ online, code, listed, onListed, room, options, onRoom, onOptions, onRemove, onBack, onStart }) {
+export function hostScreen({ online, code, listed, onListed, room, options, onRoom, onOptions, onRemove, onBack, onStart, onInvite }) {
   const nameInput = h('input', { type: 'text', maxLength: 16, value: room.name, autocomplete: 'off', spellcheck: false, enterkeyhint: 'done', 'aria-label': 'Room name' });
   nameInput.addEventListener('input', () => onRoom({ name: nameInput.value }));
   const passInput = h('input', { type: 'text', maxLength: 20, value: room.password, placeholder: 'Type a password', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: false, enterkeyhint: 'done', 'aria-label': 'Room password' });
@@ -115,11 +115,14 @@ export function hostScreen({ online, code, listed, onListed, room, options, onRo
   const list = playerList(onRemove);
   const status = h('p', { class: 'searching' });
   const problem = h('div', { class: 'problem' });
+  // Only shown once the web copy has answered, so the link always leads somewhere.
+  const invite = online ? h('div', { class: 'invite gone' }, button('act', 'Copy invite link', onInvite), h('span', {}, 'No app needed: it opens in a browser')) : null;
   const start = button('deal on', 'Start', onStart);
   const check = () => { start.disabled = locked.el.on && !passInput.value; };
   const el = h('div', { class: 'page split' },
     h('div', { class: 'pane scroll' }, h('h1', {}, online ? 'Host online' : 'Host a room'),
       online ? h('div', { class: 'code-card' }, h('span', {}, 'Room code'), h('strong', { class: 'code' }, spokenCode(code)), h('span', {}, 'Friends type this under Join')) : null,
+      invite,
       h('div', { class: 'field' }, h('div', { class: 'label' }, 'Room name'), nameInput),
       online ? h('div', { class: 'field' }, checkbox('Show in the list of open rooms', 'Off means only people with the code can find it', listed, onListed).el) : null,
       h('div', { class: 'field' }, locked.el, passRow), count.el, h('p', { class: 'hint' }, 'CPUs take any seat that nobody fills.'),
@@ -141,6 +144,7 @@ export function hostScreen({ online, code, listed, onListed, room, options, onRo
       this.refresh();
     },
     hosting(ok) { this.live = ok; this.refresh(); },
+    canInvite() { if (invite) toggle(invite, 'gone', false); },
     refresh() {
       toggle(status, 'live', this.live && this.busy);
       text(status, this.live ? this.words || '' : online ? 'Connecting' : 'Turning on Bluetooth');
@@ -245,7 +249,8 @@ export function rulesBody() {
     h('section', {}, h('h3', {}, 'How it\u2019s played'),
       h('ul', {},
         h('li', {}, 'Get closer to 21 than the house without going over.'),
-        h('li', {}, 'Six decks. The house draws to 16 and stands on every 17.'),
+        h('li', {}, 'The house draws to 16 and stands on every 17.'),
+        h('li', {}, 'Six decks, shuffled when the yellow card comes up. Players take turns to cut.'),
         h('li', {}, 'Double any first two cards for one more card, also after a split.'),
         h('li', {}, 'Split a pair, up to four hands. Split aces get one card each.'),
         h('li', {}, 'Bet $1 to $10,000 on your hand, and up to $1,000 on each side bet.'),

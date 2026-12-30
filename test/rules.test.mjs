@@ -174,6 +174,8 @@ test('best move falls back sensibly', () => {
 test('the shoe holds six full decks and shuffles without losing cards', () => {
   const r = rng(7);
   const s = new Shoe(6, (n) => Math.floor(r() * n));
+  assert.ok(s.needsShuffle, 'new decks are shuffled before anything else');
+  s.shuffle();
   const seen = new Map();
   let drawn = 0;
   while (!s.needsShuffle) {
@@ -189,6 +191,40 @@ test('the shoe holds six full decks and shuffles without losing cards', () => {
   for (const c of s.cards) count[c]++;
   assert.ok(count.every((n) => n === 6));
   assert.ok(s.cards.every((c) => valueOf(c) >= 2 && valueOf(c) <= 11));
+});
+
+test('a cut moves the front of the pile to the back, and nothing else', () => {
+  const r = rng(8);
+  const s = new Shoe(6, (n) => Math.floor(r() * n));
+  s.shuffle();
+  for (const percent of [10, 33, 50, 90]) {
+    const order = s.cards.slice().reverse(); // the order they would be dealt in
+    const n = s.cut(percent);
+    assert.equal(n, Math.round(3.12 * percent));
+    assert.deepEqual(s.cards.slice().reverse(), [...order.slice(n), ...order.slice(0, n)]);
+  }
+  const next = s.cards.slice().reverse();
+  s.burn();
+  assert.deepEqual([s.tray, s.remaining], [[next[0]], 311]);
+  assert.equal(s.draw(), next[1], 'the burned card is gone, the one after it is dealt');
+});
+
+test('the shoe never holds more than its six decks, even if it is dealt to the last card', () => {
+  const r = rng(9);
+  const s = new Shoe(6, (n) => Math.floor(r() * n));
+  s.shuffle();
+  const all = () => [...s.cards, ...s.out, ...s.tray].sort((a, b) => a - b).join();
+  const whole = all();
+  for (let round = 0; round < 40; round++) {
+    for (let i = 0; i < 20; i++) s.draw();
+    assert.equal(all(), whole);
+    assert.equal(s.out.length, 20);
+    s.sweep();
+    assert.equal(s.out.length, 0);
+  }
+  s.shuffle();
+  assert.equal(s.remaining, 312);
+  assert.equal(all(), whole);
 });
 
 test('the default generator shuffles evenly', () => {

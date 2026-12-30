@@ -1,11 +1,14 @@
 import { RANKS, SUITS, handTotal, isRed, rankOf, suitOf } from '../core/cards.js';
 import { CHIPS, RULES, SEVENS, formatMoney, isSeven, odds, sanitizeBets, shortMoney } from '../core/rules.js';
+import { PACE, SPEEDS } from '../core/table.js';
 import { button, h, text, toggle, use } from './dom.js';
 import { chipsFor } from './art.js';
 import { Actor } from './actor.js';
 import { drawFelt, ownSpots } from './felt.js';
 import { Fire } from './fire.js';
-import { SPOTS, atSeat, closeUpBet, closeUpPlay, computeLayout, openArea, planHands, planHouse } from './layout.js';
+import { SPOTS, atSeat, closeUpBet, closeUpCut, closeUpPlay, computeLayout, openArea, pilePlace, planHands, planHouse } from './layout.js';
+import { Pile } from './pile.js';
+import { sound } from './sound.js';
 import { StrategyChart } from './chart.js';
 
 const MOVES = [['hit', 'Hit'], ['stand', 'Hold'], ['double', 'Double'], ['split', 'Split']];
@@ -59,15 +62,18 @@ export class TableScreen {
     this.sentTurn = -1;
     this.sentReady = -1;
     this.sentInsurance = -1;
+    this.sentCut = -1;
     this.sentAt = 0;
     this.clock = null;
-    this.zoom = null; // what is up close: null, 'bet' or 'play'
+    this.zoom = null; // what is up close: null, 'bet', 'play' or 'cut'
+    this.speed = SPEEDS[options.speed] || 1;
     this.hint = Boolean(hint);
     this.onHintUsed = onHintUsed || (() => {});
 
     this.feltEl = h('div', { class: 'felt-art' });
     this.discardEl = h('div', { class: 'discard' }, h('div', { class: 'card-back' }));
-    this.shoeEl = h('div', { class: 'shoe' }, h('div', { class: 'shoe-mouth' }, h('div', { class: 'card-back' })), h('div', { class: 'shoe-body' }));
+    this.shoeEl = h('div', { class: 'shoe' }, h('div', { class: 'shoe-mouth' }, h('div', { class: 'card-back' })), h('div', { class: 'shoe-body' }), h('div', { class: 'shoe-fill' }, h('i', {})));
+    this.shoeCount = h('div', { class: 'shoe-count' });
     this.fire = this.blazing ? new Fire([0, 1, 2, 3, 4, 5].filter((i) => i !== seat), SPOTS.sevens.r) : null;
     this.ownFire = this.blazing ? new Fire([seat], SPOTS.sevens.r) : null;
     this.stacksEl = h('div', { class: 'layer at-seats' });
@@ -82,6 +88,13 @@ export class TableScreen {
     this.spotsPiece = new Actor('spots', ownSpots(seat, this.blazing), this.ownFire && this.ownFire.el, this.ownStacks, this.ownTaps);
     this.handPiece = new Actor('hand');
     this.housePiece = new Actor('house');
+    this.pile = new Pile({ onSound: (name, after, length) => sound.play(name, { after, length }) });
+    this.pile.locate = (e) => {
+      const own = this.el.getBoundingClientRect();
+      return this.pilePiece.fromScreen({ x: e.clientX - own.left, y: e.clientY - own.top, rot: 0 }, 1).x;
+    };
+    this.pilePiece = new Actor('pile-piece', this.pile.el);
+    this.pileStep = ''; // which part of the shuffle is on show
     this.menuButton = button('corner', use('i-menu'), onMenu, { 'aria-label': 'Menu' });
     this.houseTotal = h('div', { class: 'total house-total' });
     this.houseCount = { el: this.houseTotal };
@@ -91,11 +104,11 @@ export class TableScreen {
     this.seats = Array.from({ length: RULES.seats }, (_, i) => this._seat(i));
     this.chart = options.chart ? new StrategyChart() : null;
     this.payCard = this.blazing ? this._payCard() : null;
-    this.backEl = h('div', { class: 'far' }, this.feltEl, this.discardEl, this.fire && this.fire.el, this.stacksEl, this.cardsEl, this.shoeEl,
+    this.backEl = h('div', { class: 'far' }, this.feltEl, this.discardEl, this.fire && this.fire.el, this.stacksEl, this.cardsEl, this.shoeEl, this.shoeCount,
       this.labelsEl, this.farFlightsEl);
     this.purse = h('div', { class: 'purse' });
     this.strip = h('div', { class: 'strip' }, h('b', {}), h('span', {}, 'Hold a bet and slide it down to clear it'));
-    this.el = h('div', { class: 'table' }, this.backEl, h('div', { class: 'near' }, this.housePiece.el, this.spotsPiece.el, this.handPiece.el),
+    this.el = h('div', { class: 'table' }, this.backEl, h('div', { class: 'near' }, this.housePiece.el, this.spotsPiece.el, this.handPiece.el, this.pilePiece.el),
       this.payCard, this.purse, this.strip, this.flightsEl, this.menuButton, this.chart && this.chart.el);
     this.rail = this._rail();
     this.ticker = setInterval(() => this._tick(), 200);
@@ -104,6 +117,7 @@ export class TableScreen {
   destroy() {
     clearInterval(this.ticker);
     if (this.fire) { this.fire.stop(); this.ownFire.stop(); }
+    this.pile.hide();
   }
 
   // ---------------------------------------------------------------- building
@@ -172,6 +186,8 @@ export class TableScreen {
       play: h('div', { class: 'mode play' }, moves),
       insure: h('div', { class: 'mode insure' }, this.insureText,
         button('plaque hit', 'Take it', () => this._insure(true)), button('plaque stand', 'No thanks', () => this._insure(false))),
+      cut: h('div', { class: 'mode insure' }, h('div', { class: 'say' }, h('strong', {}, 'Your turn to cut'), h('span', {}, 'Slide the yellow card, then tap Cut')),
+        button('plaque split cut-it', 'Cut', () => this._cut(this.pile.at)), button('plaque pass', 'Pass', () => this._cut(0))),
       broke: h('div', { class: 'mode insure' }, h('div', { class: 'say' }, h('strong', {}, 'You\u2019re out of chips')),
         button('plaque split', `Buy in for ${formatMoney(this.options.startBank)}`, () => this.session.buyIn())),
       say: h('div', { class: 'mode say' }, this.sayMain, this.saySub),
@@ -206,6 +222,7 @@ export class TableScreen {
     const put = (el, x, y, extra) => { el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%) ${extra || ''}`; };
     this.put = put;
     put(this.shoeEl, l.shoe.x, l.shoe.y, `rotate(${l.shoe.rot}deg)`);
+    put(this.shoeCount, l.shoe.x, l.shoe.y + 43 * l.k);
     put(this.discardEl, l.discard.x, l.discard.y, `rotate(${l.discard.rot}deg)`);
     this.menuButton.style.left = `${l.safe.l + 8 * l.u}px`;
     this.menuButton.style.top = `${l.safe.t + 8 * l.u}px`;
@@ -241,6 +258,7 @@ export class TableScreen {
 
   _draw(view, before, still) {
     this._aim(this._wantsCloseUp(view), still);
+    this._drawPile(view, before, still);
     this._drawCards(view, still);
     this._drawChips(view, before, still);
     if (this.fire) this._drawFire(view, before, still);
@@ -255,6 +273,7 @@ export class TableScreen {
     const me = view.seats[this.seat];
     if (me.cpu) return null;
     if (view.phase === 'bet') return !me.ready && !this._sentReady(view) && !this._broke(me) ? 'bet' : null;
+    if (view.phase === 'cut') return this._mayCut(view) ? 'cut' : null;
     if (view.phase === 'insurance') return me.inRound && me.insurance === null && this.sentInsurance !== view.round ? 'play' : null;
     if (view.phase !== 'play') return null;
     if (view.active) return view.active[0] === this.seat ? 'play' : null;
@@ -262,17 +281,24 @@ export class TableScreen {
     return this.zoom === 'play' && me.hands.some((x) => !x.done) ? 'play' : null;
   }
 
-  /** Bring the three pieces to the front of the screen, or put them back where they belong. */
+  /** Is this player being asked to cut the cards, and hasn't answered yet? */
+  _mayCut(view) {
+    const sent = this.sentCut === view.turn && performance.now() - this.sentAt < 4000;
+    return view.phase === 'cut' && view.cut.seat === this.seat && !view.seats[this.seat].cpu && !sent;
+  }
+
+  /** Bring the pieces for this moment to the front of the screen, or put them back where they belong. */
   _aim(zoom, still, view = this.view) {
     const l = this.layout;
     const s = l.seats[this.seat];
     const home = { x: s.x, y: s.y, rot: s.rot, k: l.sk };
     const area = openArea(l, this.chart && this.chart.open ? this.chart.box : null);
-    const near = zoom === 'bet' ? closeUpBet(l, area, this.blazing) : zoom === 'play' ? closeUpPlay(l, area, this.blazing, view.seats[this.seat].hands.map((x) => x.cards)) : {};
+    const near = zoom === 'cut' ? closeUpCut(l, area) : zoom === 'bet' ? closeUpBet(l, area, this.blazing) : zoom === 'play' ? closeUpPlay(l, area, this.blazing, view.seats[this.seat].hands.map((x) => x.cards)) : {};
     const glide = !still;
     this.spotsPiece.move(near.spots || home, glide);
     this.handPiece.move(near.hand || home, glide);
     this.housePiece.move(near.house || { x: l.house.x, y: l.house.y, rot: 0, k: l.k }, glide);
+    this.pilePiece.move(near.pile || pilePlace(l), glide);
     this.handWidth = near.seatW || l.seatWidth;
 
     if (this.payCard) {
@@ -290,6 +316,55 @@ export class TableScreen {
     toggle(this.el, 'close-up', Boolean(zoom));
     toggle(this.rail, 'close-up', Boolean(zoom));
     if (this.fire) this.fire.rest(Boolean(zoom)); // no point in moving flames behind the blur
+  }
+
+  /** The shuffle, the cut, and what is left in the shoe. */
+  _drawPile(view, before, still) {
+    const l = this.layout;
+    const { cut } = view;
+    const away = Boolean(cut) && view.shoe === RULES.cards; // the pile is out on the felt
+    const onTable = view.house.length + view.seats.reduce((a, s) => a + s.hands.reduce((b, x) => b + x.cards.length, 0), 0);
+    toggle(this.el, 'cutting', Boolean(cut));
+    toggle(this.shoeEl, 'empty', away);
+    this.shoeEl.lastChild.firstChild.style.transform = `scaleX(${away ? 0 : (view.shoe / RULES.cards).toFixed(3)})`;
+    toggle(this.discardEl, 'on', RULES.cards - view.shoe - onTable > 0 && !away);
+    const last = view.shoe <= RULES.cutCard;
+    text(this.shoeCount, last ? 'Shuffle next' : `${view.shoe} cards left`);
+    toggle(this.shoeCount, 'low', last);
+    toggle(this.shoeCount, 'on', !away && view.phase !== 'idle');
+    if (!cut) {
+      if (this.pileStep) { this.pileStep = ''; this.pile.hide(); }
+      if (last && before && !before.cut && before.shoe > RULES.cutCard && this.onNotice) this.onNotice('The yellow card is out. The house shuffles after this round.');
+      return;
+    }
+    const size = l.k / this.pilePiece.at.k;
+    const spot = (p) => ({ ...this.pilePiece.fromScreen({ ...p, rot: p.rot }, l.k), scale: size });
+    const mine = this._mayCut(view);
+    const step = view.phase === 'cut' ? `cut${view.turn}${mine}` : view.phase;
+    if (step !== this.pileStep) {
+      this.pileStep = step;
+      if (view.phase === 'shuffle') this.pile.shuffle(PACE.shuffle * this.speed, { left: spot(l.discard), right: spot(l.shoe) });
+      else if (view.phase === 'cutting') this.pile.cut(cut.at, PACE.cutting * this.speed, { ...spot(l.shoe), scale: size * 0.36 });
+      else if (mine || cut.seat !== this.seat) this.pile.offer(mine);
+      else this.pile.release(); // answered; the host is about to say what happens
+    } else if (still && view.phase === 'cutting') {
+      this.pile.to = { ...spot(l.shoe), scale: size * 0.36 }; // the screen was turned or resized
+    }
+    // The first card after a cut is burned: straight from the shoe to the discards, face down.
+    if (!still && view.phase === 'cutting' && before && before.shoe === RULES.cards && view.shoe < RULES.cards) this._burn();
+  }
+
+  _burn() {
+    const l = this.layout;
+    sound.play('card');
+    if (!Element.prototype.animate || document.hidden) return;
+    const el = this._newCard();
+    el.style.setProperty('--k', `${l.k}px`);
+    this.farFlightsEl.append(el);
+    const at = (p, scale) => `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-50%) rotate(${p.rot}deg) scale(${scale})`;
+    const anim = el.animate([{ transform: at({ x: l.shoe.x - 14 * l.u, y: l.shoe.y + 6 * l.u, rot: l.shoe.rot - 90 }, 0.86) }, { transform: at(l.discard, 0.8) }], { duration: 460, easing: 'cubic-bezier(.22,.68,.28,1)' });
+    anim.onfinish = anim.oncancel = () => el.remove();
+    setTimeout(() => el.remove(), 900);
   }
 
   _drawCards(view, still) {
@@ -360,16 +435,19 @@ export class TableScreen {
     const spot = (p, scale, home) => (home ? pose(home.fromScreen(p, scale * l.k), home) : pose({ ...p, scale: (scale * l.k) / l.sk }));
     toggle(this.el, 'still-cards', still);
     // Gone from the table: slide over to the discard tray.
+    let swept = 0;
     for (const [key, node] of this.cards) {
       if (wanted.has(key)) continue;
       this.cards.delete(key);
       if (still) { node.el.remove(); continue; }
+      if (swept++ < 3) sound.play('card', { after: swept * 90, gain: 0.6 }); // gathered up in one go
       node.el.classList.remove('up', 'dim');
       node.el.style.setProperty('--late', '0ms');
       node.el.style.transform = spot(l.discard, 0.8, node.home);
       setTimeout(() => node.el.remove(), 480);
     }
     let fresh = 0;
+    let turned = false;
     for (const [key, w] of wanted) {
       let node = this.cards.get(key);
       if (!node) {
@@ -379,11 +457,13 @@ export class TableScreen {
         this.cards.set(key, node);
         if (!still) void node.el.offsetWidth; // start the slide from the shoe
         node.el.style.setProperty('--late', still ? '0ms' : `${fresh * 110}ms`);
+        if (!still) sound.play('card', { after: 90 + fresh * 110, gain: w.home ? 1 : 0.8 });
         fresh++;
       } else {
         node.el.style.setProperty('--late', '0ms');
       }
       if (w.c !== node.face) {
+        if (node.face === -1) turned = true;
         node.face = w.c;
         if (w.c >= 0) this._printFace(node.el, w.c);
       }
@@ -392,7 +472,7 @@ export class TableScreen {
       node.el.style.zIndex = w.z;
       node.el.style.transform = pose(w, w.home);
     }
-    toggle(this.discardEl, 'on', view.shoe < 99 && (view.round > 1 || view.phase === 'clear'));
+    if (turned && !still) sound.play('card-turn', { after: 60 });
   }
 
   /** A hand's number changes once its new card has landed, not while it is still in the air. */
@@ -440,6 +520,9 @@ export class TableScreen {
   _drawChips(view, before, still) {
     const l = this.layout;
     const same = before && before.round === view.round;
+    // Many chips move at once when a round is settled; one or two sounds are enough for all of them.
+    const heard = {};
+    const hear = (name, after, gain) => { if (!heard[name + after] || heard[name + after][2] < gain) heard[name + after] = [name, after, gain]; };
     view.seats.forEach((s, i) => {
       const seat = this.seats[i];
       const now = this._stakes(view, i);
@@ -456,16 +539,23 @@ export class TableScreen {
       const plate = { x: l.seats[i].plateX, y: l.seats[i].plateY };
       const tray = { x: l.tray.x, y: l.tray.y };
       const place = (key) => this._spotPlace(i, key);
+      const near = i === this.seat ? 1 : 0.55; // the other players are further away
       // CPU and remote players put their chips out.
       if (view.phase === 'bet' && i !== this.seat) {
-        for (const key of this.spotKeys) if (s[key] > was[key]) this._fly(s[key] - was[key], plate, place(key), { far: true });
+        for (const key of this.spotKeys) {
+          if (s[key] <= was[key]) continue;
+          this._fly(s[key] - was[key], plate, place(key), { far: true });
+          hear(key === 'sevens' ? 'flames' : 'chip', 440, near);
+        }
       }
       // Doubling or splitting adds a matching bet.
       const staked = (x) => x.hands.reduce((a, hand) => a + hand.bet, 0);
+      if (view.phase === 'play' && was.hands.length && staked(s) > staked(was)) hear('chips', 380, near);
       if (view.phase === 'play' && was.hands.length && staked(s) > staked(was)) this._fly(staked(s) - staked(was), plate, place('bet'), { k: this._chipScale(i) });
       // Money moving when bets are decided.
       const settle = (key, net, stake) => {
         const spot = place(key);
+        hear(net > 0 ? 'chips' : 'chip', net > 0 ? 260 : 380, near * (net > 0 ? 1 : 0.7));
         if (net < 0) { this._fly(stake, spot, tray); return; }
         this._fly(stake, spot, plate, { delay: net > 0 ? 620 : 0 });
         if (net > 0) { this._fly(net, tray, spot); this._fly(net, spot, plate, { delay: 620 }); }
@@ -480,10 +570,12 @@ export class TableScreen {
         const old = was.hands[n];
         if (!old || old.outcome !== null || hand.outcome === null) return;
         // Going over 21 is known the moment the card is dealt; the chips wait for it to land.
+        if (hand.outcome === 'bust' && view.phase === 'play') hear('chip', LANDS + 380, near * 0.7);
         if (hand.outcome === 'bust' && view.phase === 'play') this._fly(hand.bet, this._betPlace(i, n, s.hands.length), tray, { delay: LANDS, waits: true, size: this._chipSize('bet', s.hands.length), tag: s.hands.length === 1, k: this._chipScale(i) });
         else settle('bet', hand.net, hand.bet);
       });
     });
+    for (const [name, after, gain] of Object.values(heard)) sound.play(name, { after, gain });
   }
 
   /** Where the chips of one hand sit; after a split there are several stacks side by side. */
@@ -634,9 +726,10 @@ export class TableScreen {
       seat.net.className = `net ${net > 0 ? 'good' : net < 0 ? 'bad' : ''}`;
       const active = Boolean(view.active && view.active[0] === i)
         || (view.phase === 'insurance' && s.inRound && s.insurance === null)
+        || (view.phase === 'cut' && view.cut.seat === i)
         || (view.phase === 'bet' && !s.ready);
       toggle(seat.plate, 'active', active);
-      toggle(seat.plate, 'out', !s.inRound && !['bet', 'clear', 'idle'].includes(view.phase));
+      toggle(seat.plate, 'out', !s.inRound && !view.cut && !['bet', 'clear', 'idle'].includes(view.phase));
       if (before && before.round <= view.round && s.buys > before.seats[i].buys && s.cpu && before.seats[i].cpu) {
         this.onNotice && this.onNotice(`${s.name} buys back in.`);
       }
@@ -674,7 +767,19 @@ export class TableScreen {
           mode = 'bet';
         }
         break;
-      case 'shuffle': main = 'Shuffling the shoe'; break;
+      case 'shuffle':
+        main = 'The house shuffles the cards';
+        sub = view.cut.seat === this.seat ? 'You get to cut them' : `${view.seats[view.cut.seat].name} gets to cut them`;
+        break;
+      case 'cut':
+        if (this._mayCut(view)) mode = 'cut';
+        else if (view.cut.seat === this.seat) main = this.cutAt ? 'You cut the cards' : 'You let the next player cut';
+        else main = `${view.seats[view.cut.seat].name} is cutting the cards`;
+        break;
+      case 'cutting':
+        main = view.cut.seat < 0 ? 'The house cuts the cards' : view.cut.seat === this.seat ? 'You cut the cards' : `${view.seats[view.cut.seat].name} cut the cards`;
+        sub = view.shoe < RULES.cards ? 'The first card is burned' : 'The front goes to the back';
+        break;
       case 'deal': [main, sub] = this._dealWords(view, me); break;
       case 'insurance':
         if (me.inRound && me.insurance === null && this.sentInsurance !== view.round) mode = 'insure';
@@ -780,7 +885,7 @@ export class TableScreen {
     const left = clock ? Math.max(0, clock.end - performance.now()) : null;
     const secs = left === null ? '' : String(Math.ceil(left / 1000));
     text(this.dealClock, this.mode === 'bet' && secs ? `${secs}s` : '');
-    const show = left !== null && (this.mode === 'play' || this.mode === 'insure');
+    const show = left !== null && ['play', 'insure', 'cut'].includes(this.mode);
     toggle(this.turnClock, 'on', show);
     if (show) text(this.turnClock, secs);
     toggle(this.turnClock, 'hurry', show && left < 5500);
@@ -806,6 +911,8 @@ export class TableScreen {
   _tapChip(value, from) {
     if (this.mode !== 'bet') return;
     this.staged = { ...this.staged, [this.spot]: this.staged[this.spot] + value };
+    sound.play('chip', { gain: this.spot === 'sevens' ? 0.6 : 1 });
+    if (this.spot === 'sevens') sound.play('flames');
     this._stagedChanged();
     const box = from.getBoundingClientRect();
     const own = this.el.getBoundingClientRect();
@@ -850,6 +957,7 @@ export class TableScreen {
     if (this.mode !== 'bet' || !this.staged[key]) return;
     const amount = this.staged[key];
     this.staged = { ...this.staged, [key]: 0 };
+    sound.play('chips', { gain: 0.8 });
     this.spot = key;
     if (this.hint) { this.hint = false; this.onHintUsed(); }
     this._stagedChanged();
@@ -861,6 +969,7 @@ export class TableScreen {
   _clearOrRepeat() {
     if (this.mode !== 'bet') return;
     const me = this.view.seats[this.seat];
+    sound.play('chips', { gain: 0.8 });
     if (sum(this.staged) === 0 && this.lastBets) this.staged = sanitizeBets(this.lastBets, me.cash + sum(me), me.infinite, this.blazing);
     else this.staged = none();
     this.spot = 'bet';
@@ -893,6 +1002,16 @@ export class TableScreen {
     if (this.mode !== 'insure') return;
     this.sentInsurance = this.view.round;
     this.session.insure(yes);
+    this._settle();
+  }
+
+  /** Cut the cards `at` percent from the front, or pass with 0. */
+  _cut(at) {
+    if (this.mode !== 'cut') return;
+    this.sentCut = this.view.turn;
+    this.sentAt = performance.now();
+    this.cutAt = at;
+    this.session.cut(at, this.view.turn);
     this._settle();
   }
 

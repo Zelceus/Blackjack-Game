@@ -216,6 +216,7 @@ export class HostSession {
     else if (m.t === 'd') table.ready(player.seat, bets);
     else if (m.t === 'i') table.insure(player.seat, Boolean(m.y));
     else if (m.t === 'a') table.act(player.seat, String(m.m), m.k);
+    else if (m.t === 'c') table.cut(player.seat, m.p, m.k);
     else if (m.t === 'buy') table.buyIn(player.seat);
   }
 
@@ -414,6 +415,7 @@ export class HostSession {
   ready(bets) { if (this.table) this.table.ready(this.seat, bets); }
   insure(yes) { if (this.table) this.table.insure(this.seat, yes); }
   act(move, turn) { if (this.table) this.table.act(this.seat, move, turn); }
+  cut(at, turn) { if (this.table) this.table.cut(this.seat, at, turn); }
   buyIn() { if (this.table) this.table.buyIn(this.seat); }
 
   /** Close the room for everyone. Resolves once Bluetooth is free again. */

@@ -7,12 +7,15 @@ import { HostSession, cleanPlayerName, cleanRoomName } from './net/host.js';
 import { sameVersion } from './net/advert.js';
 import { Native } from './native.js';
 import { OnlineRadio, spokenCode } from './net/online.js';
+import { canInvite, copyText, inviteLink, invitedTo } from './net/site.js';
 import { installArt } from './ui/art.js';
 import { Dialogs, Toasts } from './ui/dialogs.js';
 import { button, h } from './ui/dom.js';
 import { drawFelt } from './ui/felt.js';
 import { computeLayout } from './ui/layout.js';
 import { connectScreen, homeScreen, hostScreen, joinScreen, lobbyScreen, multiScreen, rulesBody, soloScreen } from './ui/screens.js';
+import { checkbox } from './ui/options.js';
+import { sound } from './ui/sound.js';
 import { TableScreen } from './ui/table.js';
 
 const STORE = 'blazin-blackjack';
@@ -68,6 +71,8 @@ class App {
     this.internet = new OnlineRadio({ clock: new RealClock() });
     this.online = false; // which of the two multiplayer menus we are in
     this.saved = this._load();
+    this.sound = sound;
+    sound.set(this.saved.sound);
     this.screen = null;
     this.session = null; // the host or client session, if there is one
     this.solo = null; // { table, clock }
@@ -82,9 +87,12 @@ class App {
     this.native.on('show', () => this._visible(true));
     document.addEventListener('visibilitychange', () => this._visible(!document.hidden));
     window.addEventListener('resize', () => this.fit());
+    this.root.addEventListener('click', (e) => this._tapped(e), true);
     window.addEventListener('online', () => this.internet.wake());
+    window.addEventListener('hashchange', () => this._invited());
     this.home();
     this.native.post({ c: 'hello' });
+    this._invited();
   }
 
   // ---------------------------------------------------------------- saved choices
@@ -105,11 +113,35 @@ class App {
       // Before version 1.2 a table had four seats, so a saved 4 was only the most there was.
       room: { name: (s.room && String(s.room.name || '').slice(0, 16)) || '', max: (s.six && s.room && Number(s.room.max)) || RULES.seats, listed: !(s.room && s.room.listed === false) },
       six: true,
+      sound: { music: !(s.sound && s.sound.music === false), effects: !(s.sound && s.sound.effects === false) },
     };
   }
 
   _save() {
     try { localStorage.setItem(STORE, JSON.stringify(this.saved)); } catch (e) { /* not important */ }
+  }
+
+  // ---------------------------------------------------------------- sound
+
+  /** Every button pops, except on the main menu, and except those that make a sound of their own. */
+  _tapped(e) {
+    sound.wake();
+    const b = e.target.closest && e.target.closest('button');
+    if (!b || b.disabled || (this.screen && this.screen.felt === 'home')) return;
+    if (b.classList.contains('chip') || b.classList.contains('cut-it') || b.slid) return;
+    sound.play('button-pop');
+  }
+
+  /** The two switches in the menu at the table. */
+  _soundSwitches() {
+    const change = (patch) => {
+      Object.assign(this.saved.sound, patch);
+      this._save();
+      sound.set(patch);
+    };
+    return h('div', { class: 'switches' },
+      checkbox('Music', null, this.saved.sound.music, (on) => change({ music: on })).el,
+      checkbox('Sound effects', null, this.saved.sound.effects, (on) => change({ effects: on })).el);
   }
 
   // ---------------------------------------------------------------- frame
@@ -118,6 +150,7 @@ class App {
     if (this.screen && this.screen.destroy) this.screen.destroy();
     this.dialogs.close();
     this.screen = screen;
+    if (!(screen instanceof TableScreen)) sound.stopMusic();
     this.stage.replaceChildren(screen.el);
     this.railHolder.replaceChildren(...(screen.rail ? [screen.rail] : []));
     this.feltKey = '';
@@ -187,6 +220,7 @@ class App {
 
   _visible(on) {
     // A game nobody else is waiting on simply stops while the app is out of sight.
+    sound.sleep(!on);
     if (this.solo) { if (on) this.solo.clock.unfreeze(); else this.solo.clock.freeze(); }
     // iPhones stop announcing a room while the app is hidden, so announce it again on the way back.
     if (on && this.session instanceof HostSession) this.session.announceAgain();
@@ -263,12 +297,14 @@ class App {
 
   // ---------------------------------------------------------------- the table
 
-  _openTable(session, seat, options, notice) {
+  /** `fresh` is false for a player coming back to a game that is already going. */
+  _openTable(session, seat, options, fresh = true) {
     const screen = new TableScreen({ session, seat, options, safe: { t: 0, r: 0, b: 0, l: 0 }, onMenu: () => this.tableMenu(), hint: !this.saved.slid, onHintUsed: () => { this.saved.slid = true; this._save(); } });
-    screen.onNotice = notice || ((t) => this.toasts.say(t));
+    screen.onNotice = (t) => this.toasts.say(t);
     this.toasts.clear();
     this.show(screen);
     this.awake(true);
+    sound.startMusic(fresh);
     return screen;
   }
 
@@ -294,6 +330,7 @@ class App {
       ready: (b) => table.ready(seat, b),
       insure: (y) => table.insure(seat, y),
       act: (m, turn) => table.act(seat, m, turn),
+      cut: (at, turn) => table.cut(seat, at, turn),
       buyIn: () => table.buyIn(seat),
     }, seat, options);
     if (document.hidden) clock.freeze();
@@ -314,7 +351,7 @@ class App {
     } else {
       actions.push({ label: 'Leave the table', look: 'stop', run: () => this.leaveSolo() });
     }
-    const d = this.dialogs.open({ title: 'Menu', body: null, onDismiss: () => {}, actions });
+    const d = this.dialogs.open({ title: 'Menu', body: this._soundSwitches(), onDismiss: () => {}, actions });
     d.box.classList.add('stackrow');
   }
 
@@ -389,6 +426,7 @@ class App {
       }),
       onBack: () => (session ? this.leaveSession() : this.connect(online)),
       onStart: () => session && session.start(),
+      onInvite: () => this._invite(code),
     });
     let session = null;
     screen.lobby({ players: [{ name: cleanPlayerName(this.saved.name), host: true, ready: true }], max: room.max });
@@ -420,10 +458,40 @@ class App {
       });
       this.session = session;
       session.open();
+      if (online) canInvite().then((yes) => { if (yes) screen.canInvite(); });
     });
   }
 
-  async join() {
+  async _invite(code) {
+    const link = inviteLink(code);
+    if (await copyText(link)) this.toasts.say('Link copied. Paste it in a message to your friends.');
+    else this._say(['Send your friends this link', h('p', { class: 'link' }, link)]);
+  }
+
+  /** The page was opened from an invite link: straight to that room, once they've said who they are. */
+  _invited() {
+    const code = invitedTo(location.hash);
+    if (!code) return;
+    history.replaceState(null, '', location.pathname + location.search); // so a refresh doesn't ask again
+    if (this.session || this.solo) { this.toasts.say(`Leave this game first, then join room ${spokenCode(code)}.`); return; }
+    const name = h('input', { type: 'text', maxLength: 12, value: this.saved.name, placeholder: 'Your name', autocomplete: 'off', spellcheck: false, enterkeyhint: 'go', 'aria-label': 'Your name' });
+    const go = () => {
+      dialog.close();
+      this.saved.name = name.value;
+      this._save();
+      this.online = true;
+      this.join(code);
+    };
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { name.blur(); go(); } });
+    const dialog = this.dialogs.open({
+      title: `You\u2019re invited to room ${spokenCode(code)}`,
+      body: h('div', { class: 'veri' }, name, button('act main', 'Join', go), button('act', 'Not now', () => dialog.dismiss())),
+      onDismiss: () => {},
+    });
+  }
+
+  /** The list of rooms; with a `code`, on to that room as soon as it answers. */
+  async join(code) {
     const finderClock = new RealClock();
     let finder = null;
     const { online } = this;
@@ -441,6 +509,7 @@ class App {
     this._prepare('join', screen, () => {
       finder = new RoomFinder({ radio: this.radio, clock: finderClock, onList: (rooms) => { screen.found = rooms; screen.rooms(rooms); if (screen.onFound) screen.onFound(rooms); } });
       finder.start();
+      if (code) this._joinCode(code, () => finder, screen);
     });
   }
 
@@ -479,6 +548,7 @@ class App {
     this.sessionClock = clock;
     let lobby = null;
     let passwordBox = null;
+    let started = false; // the opening tune is for the start of a game, not for coming back to it
     const cancel = () => this.leaveSession(() => this.join());
 
     const askPassword = (info) => {
@@ -533,11 +603,16 @@ class App {
         },
         lobby: (state, me) => {
           if (this.session !== session) return;
+          started = false;
           if (!lobby) lobby = lobbyScreen({ onBack: () => this.leaveSession(), onReady: (r) => session.setReady(r) });
           if (this.screen !== lobby) { this.show(lobby); this.awake(true); }
           lobby.lobby(state, me);
         },
-        started: (seat, options) => { if (this.session === session) this._openTable(session, seat, options); },
+        started: (seat, options) => {
+          if (this.session !== session) return;
+          this._openTable(session, seat, options, !started);
+          started = true;
+        },
         view: (v) => { if (this.session === session) this._update(v); },
         notice: (t) => this.toasts.say(t),
         quiet: (q) => { if (q) this.toasts.say('Waiting for the host\u2019s phone\u2026'); },

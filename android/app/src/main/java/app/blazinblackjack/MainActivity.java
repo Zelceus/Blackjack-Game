@@ -12,6 +12,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Insets;
 import android.graphics.Rect;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -71,6 +72,7 @@ public final class MainActivity extends Activity implements BleRadio.Out {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC); // the volume buttons are for the game while it is open
         radio = new BleRadio(getApplicationContext(), main, this);
         root = new FrameLayout(this);
         root.setBackgroundColor(LEATHER);
@@ -112,6 +114,7 @@ public final class MainActivity extends Activity implements BleRadio.Out {
         s.setSupportZoom(false);
         s.setAllowFileAccess(false); // the page in assets/ is still allowed
         s.setAllowContentAccess(false);
+        s.setMediaPlaybackRequiresUserGesture(false); // so sound can come back by itself after a look at another app
         w.addJavascriptInterface(new Bridge(), "BlackjackNative");
         w.setWebViewClient(new Client());
         return w;

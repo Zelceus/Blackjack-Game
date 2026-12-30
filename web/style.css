@@ -69,7 +69,9 @@ svg { display: block; }
 .actor .fire canvas { position: absolute; top: 0; left: 0; }
 .actor .total, .actor .result, .actor .house-tag { z-index: 200; }
 .house-tag { transition: opacity .2s; }
-.betting.close-up .house-tag { opacity: 0; }
+.betting.close-up .house-tag, .cutting .house-tag { opacity: 0; }
+.actor.spots { transition: transform .4s cubic-bezier(.2, .75, .2, 1), opacity .3s; }
+.cutting.close-up .actor.spots { opacity: .12; } /* nothing to bet on while the cards are being cut */
 .close-only { opacity: 0; transition: opacity .2s; }
 .close-up .no-bet .close-only { opacity: .95; }
 .stack.springs { transition: transform .18s ease-out; }
@@ -108,6 +110,13 @@ svg { display: block; }
 .shoe { width: calc(78 * var(--k)); height: calc(54 * var(--k)); }
 .shoe-body { position: absolute; top: 0; right: 0; left: calc(12 * var(--k)); bottom: 0; border-radius: calc(5 * var(--k)); background: linear-gradient(160deg, #3b3f44, #15181b 60%); box-shadow: 0 calc(3 * var(--k)) calc(8 * var(--k)) rgba(0, 0, 0, .5), inset 0 0 0 calc(1 * var(--k)) rgba(255, 255, 255, .14); }
 .shoe-body::after { content: ''; position: absolute; left: calc(7 * var(--k)); right: calc(7 * var(--k)); top: calc(8 * var(--k)); bottom: calc(8 * var(--k)); border-radius: calc(3 * var(--k)); border: calc(1 * var(--k)) solid rgba(255, 255, 255, .13); }
+/* A slot in the side shows how many cards are left; the count is spelled out underneath. */
+.shoe-fill { position: absolute; z-index: 1; right: calc(9 * var(--k)); bottom: calc(10 * var(--k)); width: calc(48 * var(--k)); height: calc(9 * var(--k)); border-radius: calc(2 * var(--k)); overflow: hidden; background: rgba(0, 0, 0, .55); box-shadow: inset 0 0 0 calc(.7 * var(--k)) rgba(255, 255, 255, .16); }
+.shoe-fill i { position: absolute; top: calc(1.4 * var(--k)); bottom: calc(1.4 * var(--k)); left: calc(1.4 * var(--k)); right: calc(1.4 * var(--k)); transform-origin: 0 50%; transform: scaleX(0); transition: transform .3s ease; background: linear-gradient(180deg, #fffaf0, #d9cfb6); }
+.shoe.empty .shoe-mouth { visibility: hidden; }
+.shoe-count { font-size: calc(11.5 * var(--u)); font-weight: 600; line-height: 1; color: var(--chalk); opacity: 0; white-space: nowrap; z-index: 3; position: absolute; top: 0; left: 0; padding: calc(2.5 * var(--u)) calc(6 * var(--u)); border-radius: 99px; background: rgba(6, 26, 18, .55); transition: opacity .25s; }
+.shoe-count.on { opacity: .95; }
+.shoe-count.low { background: var(--yellow); color: var(--ink); opacity: 1; }
 .shoe-mouth { position: absolute; left: 0; top: calc(4 * var(--k)); bottom: calc(4 * var(--k)); width: calc(30 * var(--k)); }
 .discard { width: calc(42 * var(--k)); height: calc(58 * var(--k)); border-radius: calc(5 * var(--k)); background: rgba(6, 24, 17, .42); box-shadow: inset 0 0 0 calc(1.2 * var(--k)) rgba(234, 243, 230, .28); }
 .discard .card-back { opacity: 0; transition: opacity .3s ease .35s; top: calc(3 * var(--k)); left: calc(3 * var(--k)); right: calc(3 * var(--k)); bottom: calc(3 * var(--k)); border-width: calc(2 * var(--k)); }
@@ -189,6 +198,40 @@ svg { display: block; }
 .pay-card dl + dl { margin-left: calc(20 * var(--k)); }
 .pay-card dl div { display: flex; justify-content: space-between; font-size: calc(12.5 * var(--k)); line-height: calc(16.5 * var(--k)); white-space: nowrap; }
 .pay-card dd { font-weight: 700; margin-left: calc(12 * var(--k)); }
+
+/* The whole shoe out on the felt: shuffled as two packets of cards, then lying on its side in one
+   long row, with the yellow card that marks the cut. */
+.pile { width: 0; height: 0; visibility: hidden; }
+.pile.on { visibility: visible; }
+.pile > *, .row > *, .packet > *, .block > * { position: absolute; top: 0; left: 0; }
+.packet { width: calc(46 * var(--k)); height: calc(64 * var(--k)); }
+.packet > i { right: 0; bottom: 0; border-radius: calc(4.5 * var(--k)); transform: translateY(calc(var(--thick, 0) * var(--k))); background: repeating-linear-gradient(0deg, #f4eedd 0, #f4eedd calc(.7 * var(--k)), #b9b09a calc(.7 * var(--k)), #b9b09a calc(1.2 * var(--k))); box-shadow: 0 calc(2 * var(--k)) calc(6 * var(--k)) rgba(0, 0, 0, .5); }
+.packet .card-back { box-shadow: 0 0 calc(1 * var(--k)) rgba(0, 0, 0, .45); }
+.packet.loose { z-index: 2; }
+.row { width: 0; height: 0; }
+.block { height: calc(46 * var(--k)); top: calc(-23 * var(--k)); --deep: calc(9 * var(--k)); }
+.block.rest { z-index: 1; }
+.block.front { z-index: 2; }
+.row.swapped .block.rest { z-index: 2; }
+.row.swapped .block.front { z-index: 1; }
+.block .side { right: 0; bottom: 0; background: linear-gradient(180deg, rgba(255, 255, 255, .25), rgba(60, 45, 20, 0) 30%, rgba(60, 45, 20, .3)), repeating-linear-gradient(90deg, #f6f1e2 0, #f6f1e2 calc(.75 * var(--k)), #c3baa3 calc(.75 * var(--k)), #c3baa3 calc(1.25 * var(--k))); box-shadow: 0 calc(3 * var(--k)) calc(7 * var(--k)) rgba(0, 0, 0, .5); }
+/* While the two blocks touch they are one: no shadow and no card back between them. */
+.row .ground { left: calc(-88 * var(--k)); width: calc(176 * var(--k)); top: calc(-23 * var(--k)); height: calc(46 * var(--k)); border-radius: calc(2 * var(--k)); visibility: hidden; box-shadow: 0 calc(3 * var(--k)) calc(7 * var(--k)) rgba(0, 0, 0, .5); }
+.row.joined .ground { visibility: inherit; }
+.row.joined .block .side { box-shadow: none; }
+.row.joined:not(.swapped) .rest .end, .row.joined.swapped .front .end { visibility: hidden; }
+.block .top { right: 0; height: var(--deep); top: calc(.4 * var(--k) - var(--deep)); transform-origin: 0 100%; transform: skewX(-45deg); background: repeating-linear-gradient(90deg, #fffdf4 0, #fffdf4 calc(.75 * var(--k)), #d8d0bb calc(.75 * var(--k)), #d8d0bb calc(1.25 * var(--k))); }
+.block .end { left: 100%; width: var(--deep); bottom: 0; transform-origin: 0 0; transform: skewY(-45deg); background-color: #8d2023; box-shadow: inset 0 0 0 calc(1.1 * var(--k)) #e8dfca; background-image: linear-gradient(45deg, rgba(255, 236, 214, .4) 12%, transparent 13%, transparent 87%, rgba(255, 236, 214, .4) 88%); background-size: calc(5 * var(--k)) calc(5 * var(--k)); }
+.cut-card { z-index: 3; width: 0; height: 0; }
+.cut-card i { position: absolute; left: calc(-1.4 * var(--k)); width: calc(2.8 * var(--k)); top: calc(-45 * var(--k)); height: calc(68 * var(--k)); border-radius: calc(1.2 * var(--k)); background: linear-gradient(90deg, #ffe88f, #eec13b 45%, #b98312); box-shadow: 0 calc(1 * var(--k)) calc(4 * var(--k)) rgba(0, 0, 0, .55); }
+/* On your own cut it gets a handle, and the whole row answers to your finger. */
+.cut-card i::before { content: ''; position: absolute; left: 50%; top: calc(-7 * var(--k)); width: calc(22 * var(--k)); height: calc(15 * var(--k)); margin-left: calc(-11 * var(--k)); border-radius: calc(4 * var(--k)); background: #f0cf63; box-shadow: 0 calc(1 * var(--k)) calc(4 * var(--k)) rgba(0, 0, 0, .5); display: none; }
+.cut-card i::after { content: ''; position: absolute; left: 50%; top: calc(-7 * var(--k)); width: calc(22 * var(--k)); height: calc(15 * var(--k)); margin-left: calc(-11 * var(--k)); display: none; background: no-repeat center / calc(15 * var(--k)) calc(8 * var(--k)) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 16'%3E%3Cpath d='M9 2 3 8l6 6M21 2l6 6-6 6' fill='none' stroke='%231d2320' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.pile.mine .cut-card i::before, .pile.mine .cut-card i::after { display: block; }
+.cut-hit { z-index: 4; display: none; left: calc(-104 * var(--k)) !important; top: calc(-62 * var(--k)) !important; width: calc(208 * var(--k)); height: calc(96 * var(--k)); touch-action: none; cursor: ew-resize; pointer-events: auto; }
+.pile.mine .cut-hit { display: block; }
+.cut-hit:focus { outline: none; }
+.cut-hit:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
 
 /* ------------------------------------------------------------------ the rail */
 .rail { position: absolute; bottom: 0; height: calc(63 * var(--u)); z-index: 20; pointer-events: none; }
@@ -383,6 +426,9 @@ input::placeholder { color: #8b8e82; }
 .code-card { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; margin-bottom: calc(11 * var(--u)); padding: calc(7 * var(--u)) calc(13 * var(--u)) calc(8 * var(--u)); border-radius: calc(8 * var(--u)); background: var(--ivory); color: var(--ink); font-size: calc(13.5 * var(--u)); }
 .code-card .code { font-size: calc(27 * var(--u)); line-height: 1.1; letter-spacing: .06em; -webkit-user-select: text; user-select: text; }
 .code-card span:last-child { flex-basis: 100%; color: #4a524d; }
+.invite { display: flex; align-items: center; margin: calc(-3 * var(--u)) 0 calc(11 * var(--u)); font-size: calc(13.5 * var(--u)); line-height: 1.25; }
+.invite.gone { display: none; }
+.invite .act { flex: none; height: calc(38 * var(--u)); margin-right: calc(10 * var(--u)); }
 .by-code { display: flex; align-items: center; margin-top: calc(8 * var(--u)); font-size: calc(15 * var(--u)); font-weight: 600; }
 .by-code input { width: calc(130 * var(--u)); margin: 0 calc(8 * var(--u)) 0 calc(10 * var(--u)); text-transform: uppercase; letter-spacing: .05em; }
 .by-code input::placeholder { opacity: .7; }

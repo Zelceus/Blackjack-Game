@@ -10,7 +10,7 @@ const MARK = [0xb1, 0x4c, 0x4a, 0x21];
 const HEAD = 9;
 const TAIL = 7;
 export const ROOM_NAME_MAX = HEAD + TAIL;
-export const PROTOCOL = 3; // 2 added the 7s bet, 3 the six-player table
+export const PROTOCOL = 4; // 2 added the 7s bet, 3 the six-player table, 4 the shuffle and the cut
 const VERSION = PROTOCOL & 3; // only two bits of it fit
 
 // One byte tells the rest: 1 bit for the password, 5 for how full the room is, 2 for the version.

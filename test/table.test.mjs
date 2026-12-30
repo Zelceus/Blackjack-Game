@@ -313,6 +313,76 @@ test('buying back in only works when out of chips', async () => {
   table.stop();
 });
 
+/** Six people, no rush, and a shoe they know: for looking at the shuffle and the cut closely. */
+function cutTable(options = {}, kinds = ['human', 'human', 'human', 'cpu', 'cpu', 'cpu']) {
+  const clock = new VirtualClock();
+  const random = rng(5);
+  const views = [];
+  const table = new Table({ seats: kinds.map((kind, i) => ({ kind, name: 'P' + i })), options, clock, random, randomInt: (n) => Math.floor(random() * n), onChange: (t) => views.push(t.view()) });
+  table.start();
+  return { clock, table, views, until: (fn) => runUntil(clock, fn) };
+}
+
+test('a game opens with a shuffle, a cut by the first person, and a burned card', async () => {
+  const { table, views, until } = cutTable();
+  assert.equal(table.view().phase, 'shuffle');
+  await until(() => table.phase === 'cut');
+  assert.deepEqual(table.view().cut, { seat: 0, at: null });
+  assert.equal(await until(() => table.phase !== 'cut'), false, 'without a time limit it waits');
+  const front = table.shoe.cards.slice(-78).reverse();
+  assert.equal(table.cut(1, 25, table.turn), false, 'not their cut');
+  assert.equal(table.cut(0, 25, table.turn - 1), false, 'an old tap');
+  assert.equal(table.cut(0, 25, table.turn), true);
+  assert.equal(table.cut(0, 60, table.turn), false, 'only one cut each');
+  await until(() => table.phase === 'cutting');
+  assert.deepEqual(table.view().cut, { seat: 0, at: 25 });
+  assert.deepEqual(table.shoe.cards.slice(0, 78).reverse(), front, 'the front quarter is now at the back');
+  await until(() => table.phase === 'bet');
+  assert.equal(table.view().cut, null);
+  assert.deepEqual([table.view().shoe, table.shoe.tray.length], [311, 1]);
+  assert.equal(views.find((v) => v.phase === 'bet').round, 1);
+  table.stop();
+});
+
+test('passing hands the cut to the next player, and the house cuts if nobody wants to', async () => {
+  const { table, until } = cutTable({}, ['human', 'human', 'human', 'human', 'human', 'human']);
+  for (let i = 0; i < 6; i++) {
+    await until(() => table.phase === 'cut' && table.cutting.seat === i);
+    assert.equal(table.cut(i, 0, table.turn), true);
+  }
+  await until(() => table.phase === 'cutting');
+  assert.equal(table.view().cut.seat, -1);
+  assert.ok(table.view().cut.at >= 10 && table.view().cut.at <= 90);
+  assert.equal(table.nextCut, 1, 'and the next shuffle starts one player further on');
+  table.stop();
+});
+
+test('the cut keeps to the time limit, and a CPU takes over from someone who leaves', async () => {
+  const { clock, table, until } = cutTable({ turnSeconds: 10 });
+  await until(() => table.phase === 'cut');
+  assert.equal(table.view().timer.total, 10000);
+  const t0 = clock.now();
+  await until(() => table.cutting.seat === 1);
+  assert.equal(clock.now() - t0, 10000);
+  table.giveToCpu(1);
+  assert.ok(await until(() => table.phase === 'cutting'));
+  assert.equal(table.view().cut.seat, 1);
+  assert.equal(table.nextCut, 2);
+  // Back in the seat while the CPU is still thinking: the choice is theirs again.
+  const b = cutTable({}, ['cpu', 'cpu', 'human', 'cpu', 'cpu', 'cpu']);
+  await b.until(() => b.table.phase === 'cut');
+  assert.equal(b.table.cutting.seat, 2, 'a person gets the first cut');
+  b.table.giveToCpu(2);
+  await null;
+  b.table.giveToHuman(2, 'Back');
+  assert.equal(await b.until(() => b.table.phase === 'cutting'), false);
+  assert.equal(b.table.cut(2, 70, b.table.turn), true);
+  await b.until(() => b.table.phase === 'cutting');
+  assert.equal(b.table.view().cut.at, 70);
+  table.stop();
+  b.table.stop();
+});
+
 /** Thousands of random rounds with people coming and going; every rule that must always hold is checked. */
 async function soak(seed, rounds, options) {
   const random = rng(seed);
@@ -322,11 +392,14 @@ async function soak(seed, rounds, options) {
   const seats = [0, 1, 2, 3, 4, 5].map((i) => ({ name: 'P' + i, kind: i < nHumans ? 'human' : 'cpu' }));
   let expected = null;
   let last = null;
-  const stats = { rounds: 0, splits: 0, bj: 0, swaps: 0, hands: 0, four: 0, insured: 0, match: 0, tie: 0, sevens: 0, sevensWon: 0, sevensBig: 0 };
+  const stats = { rounds: 0, splits: 0, bj: 0, swaps: 0, hands: 0, four: 0, insured: 0, match: 0, tie: 0, sevens: 0, sevensWon: 0, sevensBig: 0, shuffles: 0, cuts: 0, passed: 0 };
   const out = new Map();
   const shoe = new Shoe(6, int);
   const realShuffle = shoe.shuffle.bind(shoe);
-  shoe.shuffle = () => { realShuffle(); out.clear(); };
+  shoe.shuffle = () => { realShuffle(); out.clear(); stats.shuffles++; };
+  const realCut = shoe.cut.bind(shoe);
+  shoe.cut = (percent) => { assert.ok(percent >= 10 && percent <= 90); assert.equal(shoe.remaining, 312); return realCut(percent); };
+  let cutters = []; // whose turn it was to cut, one list for each shuffle
 
   const table = new Table({
     seats, options, clock, randomInt: int, random, shoe,
@@ -338,6 +411,26 @@ async function soak(seed, rounds, options) {
         assert.ok(!JSON.stringify(v.house).includes(`[${t.house.cards[0].c},${t.house.cards[0].u}]`));
       }
       if (last && last.round === v.round) assert.ok(v.n > last.n);
+      // Six decks, wherever the cards are, and a shuffle only ever between rounds.
+      assert.equal(shoe.cards.length + shoe.out.length + shoe.tray.length, 312);
+      assert.equal(v.shoe, shoe.cards.length);
+      assert.equal(Boolean(v.cut), ['shuffle', 'cut', 'cutting'].includes(v.phase));
+      if (v.cut) assert.ok(!v.house.length && v.seats.every((s) => !s.hands.length));
+      if (v.phase === 'bet' && (!last || last.phase !== 'bet')) assert.ok(v.shoe > 78);
+      if (v.phase === 'shuffle' && cutters.length === 0) cutters.push([]);
+      if (v.phase === 'cut' && (last.phase !== 'cut' || last.cut.seat !== v.cut.seat)) cutters[cutters.length - 1].push(v.cut.seat);
+      if (v.phase === 'cutting' && last.phase !== 'cutting') {
+        const now = cutters.pop();
+        // The offer goes round the table without skipping anyone, starting after the last player to cut.
+        now.forEach((seat, k) => { if (k) assert.equal(seat, (now[k - 1] + 1) % 6); });
+        if (stats.nextCut !== undefined) assert.equal(now[0], stats.nextCut);
+        if (v.cut.seat < 0) assert.equal(now.length, 6, 'the house cuts only when all six have passed');
+        else assert.equal(v.cut.seat, now[now.length - 1]);
+        stats.nextCut = v.cut.seat < 0 ? (now[0] + 1) % 6 : (v.cut.seat + 1) % 6;
+        stats.cuts++;
+        stats.passed += now.length - 1;
+        cutters = [];
+      }
       for (const s of t.seats) {
         assert.ok(Number.isInteger(s.bank) && s.bank >= 0, 'bank ' + s.bank);
         assert.ok(s.hands.length <= 4);
@@ -421,6 +514,7 @@ async function soak(seed, rounds, options) {
         if (random() < 0.4) table.placeBets(i, b);
         else table.ready(i, b);
       }
+      if (table.phase === 'cut' && table.cutting.seat === i && random() < 0.5) table.cut(i, [0, 1, 25, 50.4, 99, NaN, '40', undefined][int(8)], random() < 0.9 ? table.turn : table.turn - 1);
       if (table.phase === 'insurance' && s.insurance === null && random() < 0.5) table.insure(i, random() < 0.5);
       if (table.asking && table.active[0] === i && random() < 0.6) {
         const h = s.hands[table.active[1]];
@@ -445,9 +539,12 @@ test('thousands of random rounds never break the rules or lose a cent', async ()
       blazing: seed % 4 !== 0,
     };
     const s = await soak(seed, 700, o);
+    delete s.nextCut;
     for (const k of Object.keys(s)) total[k] = (total[k] || 0) + s[k];
   }
   console.log('soak', JSON.stringify(total));
+  assert.equal(total.cuts, total.shuffles);
+  assert.ok(total.shuffles > 500 && total.passed > 100);
   assert.ok(total.four > 5 && total.splits > 200 && total.swaps > 100 && total.match > 100 && total.tie > 100 && total.insured > 100);
   // One 7 or better turns up in 14.8% of hands, two or more in 0.57%.
   assert.ok(Math.abs(total.sevensWon / total.sevens - 0.1482) < 0.006, `won ${total.sevensWon} of ${total.sevens}`);

@@ -22,6 +22,9 @@ export class RiggedShoe {
     return this.list.length;
   }
   shuffle() {}
+  cut() {}
+  burn() {}
+  sweep() {}
   draw() {
     if (!this.list.length) throw new Error('rigged shoe ran out');
     return this.list.shift();

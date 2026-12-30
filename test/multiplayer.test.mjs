@@ -51,7 +51,8 @@ test('Blazing Blackjack is switched on by the host, and everyone\u2019s 7s bets 
     await w.run(1500);
     assert.equal(a.lobby.options.blazing, true, 'the lobby says so');
     h.session.start();
-    await w.run(2500);
+    while (h.view === null || h.view.phase !== 'bet') { taps(w); await w.run(250); }
+    await w.run(1500);
     assert.equal(a.options.blazing, true);
     assert.equal(b.options.blazing, true);
     a.session.placeBets({ bet: 500, match: 0, tie: 0, sevens: 250 });
@@ -70,6 +71,49 @@ test('Blazing Blackjack is switched on by the host, and everyone\u2019s 7s bets 
     let won = 0;
     while (h.view.round < 60) { taps(w); await w.run(250); if (h.view.seats.some((s) => s.sevensNet > 0)) won++; }
     assert.ok(won > 0);
+    await inStep(w);
+  }
+});
+
+test('everyone gets to cut the cards in turn, and every phone sees the same cut', async () => {
+  for (const online of [false, true]) {
+    const w = world(47, undefined, online);
+    const h = w.host({}, { turnSeconds: 0 });
+    const a = await w.bring('Maria');
+    const b = await w.bring('Sam', undefined, 'iphone-sam');
+    h.session.start();
+    h.session.table.shoe.cutCard = 300; // shuffle after every round
+    const everyone = [h, a, b];
+    const offered = (seat) => () => everyone.every((x) => x.view && x.view.phase === 'cut' && x.view.cut.seat === seat);
+    const settled = (at) => () => everyone.every((x) => x.view.phase === 'cutting' && x.view.cut.at === at);
+    const round = async () => { await w.run(60000, () => { if (h.view.phase === 'shuffle' && h.view.round > 0) return true; taps(w); return false; }); };
+
+    assert.ok(await w.run(20000, offered(0)), 'the host is asked first');
+    a.session.cut(30, a.view.turn); // not Maria's turn
+    await w.run(1500);
+    assert.equal(h.view.phase, 'cut');
+    h.session.cut(35, h.view.turn);
+    assert.ok(await w.run(3000, settled(35)));
+    await round();
+    assert.ok(await w.run(20000, offered(1)), 'then the next player');
+    a.session.cut(62, a.view.turn);
+    a.session.cut(20, a.view.turn); // a second tap changes nothing
+    assert.ok(await w.run(3000, settled(62)));
+    assert.ok(everyone.every((x) => x.view.cut.seat === 1));
+    await round();
+    // Sam passes, so it goes to the CPU after him.
+    assert.ok(await w.run(20000, offered(2)));
+    b.session.cut(0, b.view.turn);
+    assert.ok(await w.run(5000, () => everyone.every((x) => x.view.cut && x.view.cut.seat === 3)));
+    await round();
+    // Someone who drops out while it is their turn doesn't hold up the table.
+    h.session.table.nextCut = 1;
+    assert.ok(await w.run(20000, () => h.view.phase === 'cut'));
+    a.session.leave();
+    assert.ok(await w.run(8000, () => h.view.phase === 'cutting'));
+    assert.equal(h.view.cut.seat, 1);
+    assert.equal(h.view.seats[1].cpu, true);
+    await w.run(8000, () => h.view.phase === 'bet');
     await inStep(w);
   }
 });

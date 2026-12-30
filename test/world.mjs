@@ -112,6 +112,7 @@ export function taps(w) {
       const b = { bet: 100 * (1 + Math.floor(w.random() * 20)), match: 250 * Math.floor(w.random() * 2), tie: 100 * Math.floor(w.random() * 2), sevens: 100 * Math.floor(w.random() * 3) };
       if (w.random() < 0.3) s.placeBets(b); else s.ready(b);
     }
+    if (view.phase === 'cut' && view.cut.seat === seat && view.cut.at === null) s.cut(w.random() < 0.3 ? 0 : 10 + Math.floor(w.random() * 81), view.turn);
     if (view.phase === 'insurance' && me.insurance === null && me.inRound) s.insure(w.random() < 0.3);
     if (view.legal && view.active && view.active[0] === seat) {
       const hand = me.hands[view.active[1]];
@@ -128,7 +129,7 @@ export async function inStep(w) {
   // Freeze the table on whatever comes next that waits for a person, by not tapping anything.
   await w.run(60000, () => {
     const v = w.h.view;
-    const waiting = (v.phase === 'bet' && v.seats.every((s) => !s.cpu || s.ready)) || (v.phase === 'insurance' && v.seats.every((s) => !s.cpu || s.insurance !== null || !s.inRound)) || (v.legal && !v.seats[v.active[0]].cpu);
+    const waiting = (v.phase === 'bet' && v.seats.every((s) => !s.cpu || s.ready)) || (v.phase === 'insurance' && v.seats.every((s) => !s.cpu || s.insurance !== null || !s.inRound)) || (v.legal && !v.seats[v.active[0]].cpu) || (v.phase === 'cut' && !v.seats[v.cut.seat].cpu);
     return waiting;
   });
   await w.run(2500);

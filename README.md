@@ -7,6 +7,8 @@ The complete source for the Android and iPhone apps. Both show the same game, an
 | `web/` | The game itself: rules, CPU players, table, menus and multiplayer |
 | `android/` | The Android app around it, the build script and the signing key |
 | `ios/` | The iPhone app around it, as an Xcode project |
+| `releases/` | What changed in each version; these notes go on the Releases page |
+| `tools/` | Cuts the recorded sounds into what the game uses, and plays online for real as a check |
 | `dist/web/` | The web copy, after `node build.mjs` |
 | `test/` | Checks for the rules, the money and multiplayer |
 
@@ -27,6 +29,9 @@ Then build the app again, as below. Good places to start:
 - `web/src/core/cpu.js`: how the CPU players bet and play
 - `web/src/ui/fire.js`: the flames around a 7s bet
 - `web/src/ui/layout.js`: where everything sits, on the table and up close
+- `web/src/ui/pile.js`: the shuffle and the cut
+- `web/src/ui/sound.js`: which sound plays when, and how loud
+- `web/src/net/site.js`: the address of the web copy, for invite links
 - `web/style.css`: colors and sizes
 
 ## Building the Android app
@@ -38,13 +43,23 @@ sudo apt install aapt apksigner zipalign dalvik-exchange default-jdk-headless zi
 PLATFORM=/path/to/android-35/android.jar RESLIB=/path/to/android-34/android.jar android/build-apk.sh
 ```
 
-The two `android.jar` files come with the Android SDK, in its `platforms` folder. The result is `out/BlazinBlackjack.apk`. This is version 1.2. For the next update, put `VERSION_CODE=4 VERSION_NAME=1.3` in front, and raise the numbers each time.
+The two `android.jar` files come with the Android SDK, in its `platforms` folder. The result is `out/BlazinBlackjack.apk`. This is version 1.3. For the next update, put `VERSION_CODE=5 VERSION_NAME=1.4` in front, and raise the numbers each time.
 
 Phones can only share a table when they run the same version of the app. If you change what they send each other, raise `PROTOCOL` in `web/src/net/advert.js` too, so that older versions are turned away with a clear message.
 
 `android/app` uses the folder layout Android Studio expects, but there are no Gradle files.
 
 **Keep `android/signing` private.** Android only accepts an update signed with this key. Anyone who has it can make an update your phone would trust, and without it you would have to uninstall the app before installing a new version. `.gitignore` already keeps it out of Git.
+
+## Sounds
+
+All sounds and music were made with [Mirelo](https://mirelo.ai). `art/mirelo-sounds.mp3` is the recording with every take in it, and `tools/sounds.py` cuts it into `web/sounds`, one file for each sound. The build packs those into the game:
+
+```
+python3 tools/sounds.py art/mirelo-sounds.mp3      (needs Python with numpy, and ffmpeg)
+```
+
+To replace one sound, put another MP3 in its place in `web/sounds` and put its length in `web/sounds/index.js`. The times of every cut are at the top of the script.
 
 ## Playing online
 
@@ -54,11 +69,17 @@ The relays are run by EMQX, HiveMQ and Mosquitto for people to try things out. T
 
 ## Putting the web copy online
 
-Everything in `dist/web` goes on any web host that uses `https`, such as GitHub Pages or Netlify. Open the address on a phone and hold it sideways. On an iPhone, tap Share and then Add to Home Screen to give it an icon and the full screen. After the first visit, single player works without internet. Browsers have no access to Bluetooth, so the web copy has single player and online rooms only.
+The web copy lives on GitHub Pages, GitHub's free hosting: <https://zelceus.github.io/Blackjack-Game/>. It lets friends without the app play online rooms. The host's screen has a button that copies an invite link, and that link takes a friend straight to the room.
+
+Switch the hosting on once: Settings, Pages, Source: "GitHub Actions". On GitHub's free plan this needs a public repository. After that, the action "Put the web copy online" publishes every update on `main` and plays two rounds on it to see that online play works. The apps only show the invite button while the web copy is up and has the same version, which they read from its `version.json`.
+
+GitHub Pages only hands out files. It can't run a game server, and doesn't need to: the host's phone deals the cards, and the relays described above pass the messages on.
+
+To use another host, put everything in `dist/web` on any web host that uses `https`, and change the address in `web/src/net/site.js`.
+
+Open the address on a phone and hold it sideways. On an iPhone, tap Share and then Add to Home Screen to give it an icon and the full screen. After the first visit, single player works without internet. Browsers have no access to Bluetooth, so the web copy has single player and online rooms only.
 
 ## Building the iPhone app
-
-This part has not been compiled with Xcode yet, so expect that a first build may need a small fix.
 
 On a Mac:
 
@@ -68,11 +89,20 @@ On a Mac:
 
 A free Apple account is enough for your own phone. Apps installed that way stop opening after 7 days, until you run them from Xcode again.
 
-Without a Mac: put this folder in a GitHub repository, open the Actions tab, run "Build the iPhone app" and download the result. It is not signed, so it still has to be signed with an Apple ID before an iPhone will install it.
+Without a Mac: GitHub builds it, see below. That app is not signed, so it still has to be signed with an Apple ID before an iPhone will install it, for example with Sideloadly or AltStore.
 
 The app scrambles its online messages itself. If you ever send it to the App Store, Apple will ask about encryption: answer that question yourself, it is not filled in for you.
 
 After adding or removing iPhone source files, run `python3 ios/make_project.py` to rewrite the Xcode project.
+
+## Releasing a new version
+
+The Android app is signed with the private key, so it is built on your own computer. GitHub builds the iPhone app and puts everything on the Releases page.
+
+1. Raise the version in `android/build-apk.sh`, `ios/make_project.py` (then run it), `package.json` and this file.
+2. Write what changed in `releases/<version>.md`.
+3. Run `node build.mjs` and `android/build-apk.sh`, and put `BlazinBlackjack.apk` and `BlazinBlackjack-web.zip` on the branch `android-build`.
+4. Push to `main`. The "Build and release" action makes the iPhone app, checks that both apps hold the same game, and publishes the release.
 
 ## Typefaces
 

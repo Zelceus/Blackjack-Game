@@ -200,3 +200,22 @@ export function closeUpPlay(l, area, blazing, hands = [[0, 0]]) {
   const hand = { x: area.cx, y: area.bottom + 27 * k, k, rot: 0 };
   return { house, spots, hand, seatW: area.w / k };
 }
+
+// ---------------------------------------------------------------- the pile of cards
+
+// How far the row of cards reaches from its middle, with the yellow card standing up out of it.
+const PILE = { side: 100, up: 54, down: 27 };
+
+/** Where the pile is shuffled and cut: on the open felt between the house and the players. */
+export function pilePlace(l) {
+  const top = l.safe.t + 16 * l.u;
+  const bottom = Math.min(...l.seats.map((s) => s.y)) - 54 * l.sk;
+  const k = Math.min(1.5 * l.k, (bottom - top) / (PILE.up + PILE.down + 8), (l.width * 0.4) / (PILE.side * 2));
+  return { x: l.cx, y: top + (bottom - top - (PILE.up + PILE.down) * k) / 2 + PILE.up * k, k, rot: 0 };
+}
+
+/** The same row up close, for the player who gets to cut it. */
+export function closeUpCut(l, area) {
+  const k = Math.min((area.w * 0.94) / (PILE.side * 2), (area.h * 0.86) / (PILE.up + PILE.down), 3.6 * l.u);
+  return { pile: { x: area.cx, y: area.top + (area.h - (PILE.up + PILE.down) * k) / 2 + PILE.up * k, k, rot: 0 } };
+}
